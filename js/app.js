@@ -6,6 +6,9 @@
     /* ===================================================
        상수
        =================================================== */
+    var ADMIN_PIN = '100200';
+    var PROFILE_KEY = 'bsl-active-profile';
+
     var STORAGE = {
         CHILDREN:  'bsl-kids-children',
         SCHEDULES: 'bsl-kids-schedules',
@@ -39,6 +42,8 @@
         scheduleFilter:  'all',
         todoFilter:      'all',
         todoDateFilter:  'today',
+        mode:            'none', /* 'kid' | 'admin' | 'none' */
+        activeChildId:   '',
     };
 
     /* ===================================================
@@ -58,6 +63,48 @@
 
     function save(key, data) {
         try { localStorage.setItem(key, JSON.stringify(data)); } catch(e) { /* ignore */ }
+    }
+
+    function readProfile() {
+        try {
+            var raw = sessionStorage.getItem(PROFILE_KEY);
+            if (!raw) return null;
+            var p = JSON.parse(raw);
+            if (!p || !p.mode) return null;
+            return p;
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function writeProfile(p) {
+        try {
+            sessionStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+        } catch (e) {
+            /* ignore */
+        }
+    }
+
+    function clearProfile() {
+        try {
+            sessionStorage.removeItem(PROFILE_KEY);
+        } catch (e) {
+            /* ignore */
+        }
+    }
+
+    function isAdmin() {
+        return state.mode === 'admin';
+    }
+
+    function isKid() {
+        return state.mode === 'kid';
+    }
+
+    function mustAdmin(actionLabel) {
+        if (isAdmin()) return true;
+        showToast((actionLabel || '이 기능') + '은(는) 관리자만 할 수 있어요');
+        return false;
     }
 
     /* ===================================================
@@ -102,6 +149,11 @@
         return null;
     }
 
+    function activeChild() {
+        if (!isKid()) return null;
+        return getChild(state.activeChildId);
+    }
+
     /* ===================================================
        토스트
        =================================================== */
@@ -131,9 +183,98 @@
     }
 
     /* ===================================================
+       게이트(계정 선택)
+       =================================================== */
+    function showGate() {
+        var gate = document.getElementById('profileGate');
+        if (gate) gate.hidden = false;
+        document.body.style.overflow = 'hidden';
+        renderGateChoices();
+    }
+
+    function hideGate() {
+        var gate = document.getElementById('profileGate');
+        if (gate) gate.hidden = true;
+    }
+
+    function renderGateChoices() {
+        var list = document.getElementById('kidChoiceList');
+        if (!list) return;
+
+        var html = '';
+        state.children.forEach(function (c) {
+            html += '<button type="button" class="gate-choice" data-child="' + c.id + '" style="--card-color:' + c.color + ';">'
+                + '<span class="gate-choice-emoji" aria-hidden="true">' + c.emoji + '</span>'
+                + '<span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0">'
+                + '<span class="gate-choice-name">' + esc(c.name) + '</span>'
+                + '<span class="gate-choice-hint">내 일정 · 내 할일</span>'
+                + '</span>'
+                + '</button>';
+        });
+        list.innerHTML = html;
+
+        list.querySelectorAll('.gate-choice').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                var cid = btn.dataset.child;
+                selectKid(cid);
+            });
+        });
+    }
+
+    function selectKid(childId) {
+        var c = getChild(childId);
+        if (!c) return;
+        state.mode = 'kid';
+        state.activeChildId = childId;
+        state.scheduleFilter = childId;
+        state.todoFilter = childId;
+        writeProfile({ mode: 'kid', childId: childId });
+        hideGate();
+        applyModeUI();
+        switchPanel('today');
+    }
+
+    function selectAdmin() {
+        state.mode = 'admin';
+        state.activeChildId = '';
+        state.scheduleFilter = 'all';
+        state.todoFilter = 'all';
+        writeProfile({ mode: 'admin' });
+        hideGate();
+        applyModeUI();
+        switchPanel('today');
+    }
+
+    function applyModeUI() {
+        var pill = document.getElementById('activeProfilePill');
+        if (pill) {
+            if (isAdmin()) {
+                pill.hidden = false;
+                pill.textContent = '🛠 관리자';
+            } else if (isKid()) {
+                var c = activeChild();
+                pill.hidden = false;
+                pill.textContent = (c ? (c.emoji + ' ' + c.name) : '아이');
+            } else {
+                pill.hidden = true;
+            }
+        }
+
+        /* 설정 탭: 아이 모드에서는 숨김(관리자만) */
+        var settingsBtn = document.querySelector('.nav-btn--settings');
+        if (settingsBtn) settingsBtn.style.display = isAdmin() ? '' : 'none';
+    }
+
+    /* ===================================================
        네비게이션
        =================================================== */
     function switchPanel(name) {
+        /* 아이 모드는 설정 화면 진입 불가 */
+        if (name === 'settings' && !isAdmin()) {
+            showToast('설정은 관리자만 볼 수 있어요');
+            name = 'today';
+        }
+
         state.panel = name;
         document.querySelectorAll('.panel').forEach(function (p) {
             p.classList.toggle('is-active', p.dataset.panel === name);
@@ -168,8 +309,15 @@
         var grid  = document.getElementById('childrenGrid');
         if (!grid) return;
 
+        /* 아이 모드에서는 오늘 상단 추가 버튼 숨김 */
+        var btnAddScheduleToday = document.getElementById('btnAddScheduleToday');
+        var btnAddTodoToday     = document.getElementById('btnAddTodoToday');
+        if (btnAddScheduleToday) btnAddScheduleToday.style.display = isAdmin() ? '' : 'none';
+        if (btnAddTodoToday)     btnAddTodoToday.style.display     = isAdmin() ? '' : 'none';
+
         var html = '';
-        state.children.forEach(function (child) {
+        var list = isKid() ? [activeChild()].filter(Boolean) : state.children.slice();
+        list.forEach(function (child) {
 
             /* 오늘 일정 (반복 포함) */
             var sched = state.schedules.filter(function (s) {
@@ -219,7 +367,7 @@
                 + '<h3 class="child-name">' + esc(child.name) + '</h3>'
                 + '<span class="child-points">⭐ ' + pts + '점</span>'
                 + '</div>'
-                + '<button class="btn-add-sticker" data-child="' + child.id + '" title="스티커 주기">+⭐</button>'
+                + (isAdmin() ? '<button class="btn-add-sticker" data-child="' + child.id + '" title="스티커 주기">+⭐</button>' : '')
                 + '</div>'
                 + '<div class="child-card-body">'
                 + '<div>'
@@ -266,7 +414,12 @@
         if (wl) wl.textContent = (s.getMonth() + 1) + '.' + s.getDate() + ' ~ ' + (e.getMonth() + 1) + '.' + e.getDate();
 
         /* 필터 바 */
-        renderFilterBar('scheduleFilterBar', 'schedule');
+        if (isAdmin()) {
+            renderFilterBar('scheduleFilterBar', 'schedule');
+        } else {
+            var fb = document.getElementById('scheduleFilterBar');
+            if (fb) fb.innerHTML = '';
+        }
 
         /* 캘린더 그리드 */
         var grid  = document.getElementById('weekGrid');
@@ -283,7 +436,11 @@
             var isSun    = dow === 0;
 
             var sched = state.schedules.filter(function (s) {
-                if (state.scheduleFilter !== 'all' && s.childId !== state.scheduleFilter) return false;
+                if (isKid()) {
+                    if (s.childId !== state.activeChildId) return false;
+                } else {
+                    if (state.scheduleFilter !== 'all' && s.childId !== state.scheduleFilter) return false;
+                }
                 if (s.isRepeat && s.repeatDays && s.repeatDays.length) {
                     return s.repeatDays.indexOf(dow) !== -1;
                 }
@@ -303,7 +460,7 @@
                 return '<div class="event-chip" style="--event-color:' + col + '" data-sid="' + s.id + '">'
                     + (s.time ? '<span class="event-time">' + s.time.slice(0, 5) + '</span>' : '')
                     + '<span class="event-title">' + esc(s.title) + '</span>'
-                    + '<button class="event-del" data-sid="' + s.id + '" title="삭제">×</button>'
+                    + (isAdmin() ? '<button class="event-del" data-sid="' + s.id + '" title="삭제">×</button>' : '')
                     + '</div>';
             }).join('');
 
@@ -314,7 +471,7 @@
                 + '</div>'
                 + '<div class="day-events">'
                 + evHtml
-                + '<button class="btn-add-event" data-date="' + ds + '" title="일정 추가">+</button>'
+                + (isAdmin() ? '<button class="btn-add-event" data-date="' + ds + '" title="일정 추가">+</button>' : '')
                 + '</div>'
                 + '</div>';
         });
@@ -322,22 +479,29 @@
         grid.innerHTML = html;
 
         /* 이벤트 바인딩 */
-        grid.querySelectorAll('.btn-add-event').forEach(function (btn) {
-            btn.addEventListener('click', function () { openScheduleModal(null, btn.dataset.date); });
-        });
-        grid.querySelectorAll('.event-del').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                if (confirm('이 일정을 삭제할까요?')) deleteSchedule(btn.dataset.sid);
+        if (isAdmin()) {
+            grid.querySelectorAll('.btn-add-event').forEach(function (btn) {
+                btn.addEventListener('click', function () { openScheduleModal(null, btn.dataset.date); });
             });
-        });
+            grid.querySelectorAll('.event-del').forEach(function (btn) {
+                btn.addEventListener('click', function (e) {
+                    e.stopPropagation();
+                    if (confirm('이 일정을 삭제할까요?')) deleteSchedule(btn.dataset.sid);
+                });
+            });
+        }
     }
 
     /* ===================================================
        할일 패널
        =================================================== */
     function renderTodo() {
-        renderFilterBar('todoFilterBar', 'todo');
+        if (isAdmin()) {
+            renderFilterBar('todoFilterBar', 'todo');
+        } else {
+            var tb = document.getElementById('todoFilterBar');
+            if (tb) tb.innerHTML = '';
+        }
 
         var wrap = document.getElementById('todoListWrap');
         if (!wrap) return;
@@ -345,7 +509,11 @@
         /* 필터 적용 */
         var today = todayStr();
         var list  = state.todos.filter(function (t) {
-            if (state.todoFilter !== 'all' && t.childId !== state.todoFilter) return false;
+            if (isKid()) {
+                if (t.childId !== state.activeChildId) return false;
+            } else {
+                if (state.todoFilter !== 'all' && t.childId !== state.todoFilter) return false;
+            }
             if (state.todoDateFilter === 'today') return t.date === today;
             if (state.todoDateFilter === 'week')  return isThisWeek(t.date);
             return true;
@@ -392,7 +560,7 @@
                 + (t.points > 1 ? '<span class="todo-points">+' + t.points + '⭐</span>' : '')
                 + '</div>'
                 + '</div>'
-                + '<button class="todo-delete" data-todo="' + t.id + '" title="삭제">🗑</button>'
+                + (isAdmin() ? '<button class="todo-delete" data-todo="' + t.id + '" title="삭제">🗑</button>' : '')
                 + '</div>';
         });
 
@@ -401,11 +569,13 @@
         wrap.querySelectorAll('.todo-checkbox').forEach(function (btn) {
             btn.addEventListener('click', function () { toggleTodo(btn.dataset.todo); });
         });
-        wrap.querySelectorAll('.todo-delete').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                if (confirm('이 할일을 삭제할까요?')) deleteTodo(btn.dataset.todo);
+        if (isAdmin()) {
+            wrap.querySelectorAll('.todo-delete').forEach(function (btn) {
+                btn.addEventListener('click', function () {
+                    if (confirm('이 할일을 삭제할까요?')) deleteTodo(btn.dataset.todo);
+                });
             });
-        });
+        }
     }
 
     /* ===================================================
@@ -462,7 +632,8 @@
         if (!grid) return;
 
         var html = '';
-        state.children.forEach(function (child) {
+        var list = isKid() ? [activeChild()].filter(Boolean) : state.children.slice();
+        list.forEach(function (child) {
             var childRewards = state.rewards.filter(function (r) { return r.childId === child.id; });
             var total        = childRewards.reduce(function (s, r) { return s + (r.points || 0); }, 0);
             var recent       = childRewards.slice().reverse().slice(0, 5);
@@ -491,7 +662,7 @@
                 + '<h3 class="child-name">' + esc(child.name) + '</h3>'
                 + '<span class="reward-total">⭐ 총 ' + total + '개</span>'
                 + '</div>'
-                + '<button class="btn-give-reward" data-child="' + child.id + '">+ 스티커</button>'
+                + (isAdmin() ? '<button class="btn-give-reward" data-child="' + child.id + '">+ 스티커</button>' : '')
                 + '</div>'
                 + '<div class="sticker-board">'
                 + '<div class="sticker-progress">' + stickerHtml + '</div>'
@@ -503,15 +674,18 @@
 
         grid.innerHTML = html;
 
-        grid.querySelectorAll('.btn-give-reward').forEach(function (btn) {
-            btn.addEventListener('click', function () { openRewardModal(btn.dataset.child); });
-        });
+        if (isAdmin()) {
+            grid.querySelectorAll('.btn-give-reward').forEach(function (btn) {
+                btn.addEventListener('click', function () { openRewardModal(btn.dataset.child); });
+            });
+        }
     }
 
     /* ===================================================
        설정 패널
        =================================================== */
     function renderSettings() {
+        if (!isAdmin()) return;
         var container = document.getElementById('childrenSettings');
         if (!container) return;
 
@@ -600,6 +774,7 @@
     }
 
     function deleteSchedule(id) {
+        if (!mustAdmin('일정 삭제')) return;
         state.schedules = state.schedules.filter(function (s) { return s.id !== id; });
         save(STORAGE.SCHEDULES, state.schedules);
         renderSchedule();
@@ -607,6 +782,7 @@
     }
 
     function deleteTodo(id) {
+        if (!mustAdmin('할일 삭제')) return;
         state.todos = state.todos.filter(function (t) { return t.id !== id; });
         save(STORAGE.TODOS, state.todos);
         renderTodo();
@@ -639,6 +815,7 @@
     }
 
     function openScheduleModal(scheduleId, defaultDate) {
+        if (!mustAdmin('일정 추가')) return;
         buildChildSelector('scheduleChildSelector', null);
 
         var di = document.getElementById('scheduleDate');
@@ -659,6 +836,7 @@
     }
 
     function openTodoModal(defaultChild) {
+        if (!mustAdmin('할일 추가')) return;
         buildChildSelector('todoChildSelector', defaultChild || null);
 
         var ti = document.getElementById('todoTitle');
@@ -674,6 +852,7 @@
     }
 
     function openRewardModal(childId) {
+        if (!mustAdmin('스티커 주기')) return;
         document.getElementById('rewardChildId').value = childId;
         document.getElementById('rewardNote').value    = '';
         document.getElementById('rewardPoints').value  = '1';
@@ -693,6 +872,41 @@
        이벤트 바인딩
        =================================================== */
     function bindEvents() {
+
+        /* 계정 바꾸기 */
+        document.getElementById('btnSwitchProfile')?.addEventListener('click', function () {
+            clearProfile();
+            state.mode = 'none';
+            state.activeChildId = '';
+            applyModeUI();
+            showGate();
+        });
+
+        /* 게이트: 관리자 모드 버튼 */
+        document.getElementById('btnOpenAdminPin')?.addEventListener('click', function () {
+            var err = document.getElementById('adminPinError');
+            if (err) err.textContent = '';
+            var input = document.getElementById('adminPinInput');
+            if (input) input.value = '';
+            openModal('modalAdminPin');
+            if (input) setTimeout(function () { input.focus(); }, 80);
+        });
+
+        /* 관리자 PIN 제출 */
+        document.getElementById('formAdminPin')?.addEventListener('submit', function (e) {
+            e.preventDefault();
+            var input = document.getElementById('adminPinInput');
+            var err = document.getElementById('adminPinError');
+            var v = input ? String(input.value || '').trim() : '';
+            if (v !== ADMIN_PIN) {
+                if (err) err.textContent = 'PIN이 올바르지 않아요.';
+                if (input) input.focus();
+                return;
+            }
+            if (err) err.textContent = '';
+            closeModal('modalAdminPin');
+            selectAdmin();
+        });
 
         /* 네비게이션 */
         document.querySelectorAll('.nav-btn[data-panel]').forEach(function (btn) {
@@ -741,6 +955,7 @@
         /* 일정 폼 제출 */
         document.getElementById('formSchedule')?.addEventListener('submit', function (e) {
             e.preventDefault();
+            if (!mustAdmin('일정 추가')) return;
 
             var childBtn = document.querySelector('#scheduleChildSelector .child-select-btn.is-selected');
             if (!childBtn) { showToast('아이를 선택해주세요'); return; }
@@ -776,6 +991,7 @@
         /* 할일 폼 제출 */
         document.getElementById('formTodo')?.addEventListener('submit', function (e) {
             e.preventDefault();
+            if (!mustAdmin('할일 추가')) return;
 
             var childBtn = document.querySelector('#todoChildSelector .child-select-btn.is-selected');
             if (!childBtn) { showToast('아이를 선택해주세요'); return; }
@@ -798,6 +1014,7 @@
         /* 스티커 폼 제출 */
         document.getElementById('formReward')?.addEventListener('submit', function (e) {
             e.preventDefault();
+            if (!mustAdmin('스티커 주기')) return;
 
             var childId = document.getElementById('rewardChildId').value;
             var note    = document.getElementById('rewardNote').value.trim();
@@ -837,6 +1054,7 @@
 
         /* 데이터 초기화 */
         document.getElementById('btnResetAll')?.addEventListener('click', function () {
+            if (!mustAdmin('데이터 초기화')) return;
             if (!confirm('정말로 모든 데이터를 초기화할까요? 이 작업은 되돌릴 수 없습니다.')) return;
             [STORAGE.SCHEDULES, STORAGE.TODOS, STORAGE.REWARDS].forEach(function (k) {
                 localStorage.removeItem(k);
@@ -877,7 +1095,30 @@
         }
 
         bindEvents();
-        renderToday();
+
+        var p = readProfile();
+        if (p && p.mode === 'admin') {
+            state.mode = 'admin';
+            applyModeUI();
+            hideGate();
+            switchPanel('today');
+            return;
+        }
+        if (p && p.mode === 'kid' && p.childId) {
+            state.mode = 'kid';
+            state.activeChildId = p.childId;
+            state.scheduleFilter = p.childId;
+            state.todoFilter = p.childId;
+            applyModeUI();
+            hideGate();
+            switchPanel('today');
+            return;
+        }
+
+        /* 최초 진입: 게이트 표시 */
+        state.mode = 'none';
+        applyModeUI();
+        showGate();
     }
 
     document.addEventListener('DOMContentLoaded', init);

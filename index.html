@@ -14,6 +14,54 @@
 </head>
 <body>
 
+<!-- ===== 초기 진입: 계정 선택 (아이/관리자) ===== -->
+<div class="gate-overlay" id="profileGate" aria-modal="true" role="dialog" aria-labelledby="profileGateTitle">
+    <div class="gate-panel">
+        <div class="gate-head">
+            <div class="gate-brand">
+                <span class="gate-emoji" aria-hidden="true">🌈</span>
+                <div>
+                    <h2 class="gate-title" id="profileGateTitle">누가 사용할까요?</h2>
+                    <p class="gate-sub">내 화면으로 들어가서 일정과 할일을 확인해요</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="gate-body">
+            <div class="gate-choices" id="kidChoiceList" aria-label="아이 선택">
+                <!-- JS가 렌더링 -->
+            </div>
+
+            <div class="gate-footer">
+                <button type="button" class="gate-admin-btn" id="btnOpenAdminPin">관리자 모드</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== 관리자 PIN 모달 ===== -->
+<div class="modal-overlay" id="modalAdminPin" hidden aria-modal="true" aria-labelledby="modalAdminPinTitle">
+    <div class="modal-panel modal-panel--sm">
+        <div class="modal-head">
+            <h3 id="modalAdminPinTitle">관리자 PIN</h3>
+            <button class="modal-close" data-close-modal="modalAdminPin" aria-label="닫기">✕</button>
+        </div>
+        <div class="modal-body">
+            <form id="formAdminPin" novalidate>
+                <div class="form-group">
+                    <label for="adminPinInput">PIN (6자리)</label>
+                    <input type="password" inputmode="numeric" id="adminPinInput" maxlength="6" placeholder="100200" autocomplete="off" required>
+                    <p class="gate-pin-error" id="adminPinError" aria-live="polite"></p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn-secondary" data-close-modal="modalAdminPin">취소</button>
+                    <button type="submit" class="btn-primary">들어가기</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <div class="app-layout">
 
     <!-- ===== 사이드바 네비게이션 ===== -->
@@ -23,6 +71,7 @@
             <div>
                 <h1 class="app-brand-title">BSL 플래너</h1>
                 <p class="app-brand-date" id="sidebarDate"></p>
+                <p class="app-profile-pill" id="activeProfilePill" hidden></p>
             </div>
         </div>
 
@@ -46,6 +95,10 @@
         </nav>
 
         <div class="app-nav-footer">
+            <button class="nav-btn" id="btnSwitchProfile" type="button">
+                <span class="nav-icon">👤</span>
+                <span class="nav-label">계정 바꾸기</span>
+            </button>
             <button class="nav-btn nav-btn--settings" data-panel="settings" aria-selected="false">
                 <span class="nav-icon">⚙️</span>
                 <span class="nav-label">설정</span>
