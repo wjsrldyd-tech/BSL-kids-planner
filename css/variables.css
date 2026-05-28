@@ -1,0 +1,74 @@
+/* ===== BSL 키즈 플래너 — 디자인 토큰 ===== */
+/* 태블릿(768px~1280px) 최적화 */
+
+:root {
+    /* ===== 색상 ===== */
+    --bg:             #F0F4FF;
+    --surface:        #FFFFFF;
+    --surface-muted:  #F5F7FF;
+    --border:         #E4E9F5;
+    --text:           #1A1D2E;
+    --text-muted:     #6B7280;
+    --text-light:     #9CA3AF;
+
+    --primary:        #6366F1;
+    --primary-dark:   #4F46E5;
+    --primary-light:  rgba(99, 102, 241, 0.12);
+
+    /* 아이별 색상 (설정에서 변경 가능) */
+    --child1:         #6366F1;
+    --child1-bg:      rgba(99, 102, 241, 0.10);
+    --child2:         #EC4899;
+    --child2-bg:      rgba(236, 72, 153, 0.10);
+    --child3:         #10B981;
+    --child3-bg:      rgba(16, 185, 129, 0.10);
+
+    /* 카테고리 색상 */
+    --cat-academy:    #6366F1;
+    --cat-homework:   #F59E0B;
+    --cat-exercise:   #10B981;
+    --cat-promise:    #EC4899;
+    --cat-etc:        #8B5CF6;
+
+    /* ===== 레이아웃 ===== */
+    --sidebar-width:  210px;
+    --header-h:       72px;
+    --panel-pad:      32px;
+
+    /* ===== 태블릿 폰트 크기 ===== */
+    --font-xs:   11px;
+    --font-sm:   13px;
+    --font-base: 15px;
+    --font-md:   16px;
+    --font-lg:   18px;
+    --font-xl:   22px;
+    --font-2xl:  28px;
+    --font-3xl:  36px;
+
+    /* ===== 여백 ===== */
+    --gap-xs:  4px;
+    --gap-sm:  8px;
+    --gap-md:  12px;
+    --gap-lg:  16px;
+    --gap-xl:  20px;
+    --gap-2xl: 24px;
+    --gap-3xl: 32px;
+
+    /* ===== 테두리 반경 ===== */
+    --r-sm:  8px;
+    --r-md:  12px;
+    --r-lg:  16px;
+    --r-xl:  20px;
+    --r-full: 9999px;
+
+    /* ===== 그림자 ===== */
+    --shadow-xs: 0 1px 3px rgba(0,0,0,0.06);
+    --shadow-sm: 0 2px 8px rgba(0,0,0,0.07);
+    --shadow-md: 0 4px 16px rgba(0,0,0,0.09);
+    --shadow-lg: 0 8px 32px rgba(0,0,0,0.12);
+    --shadow-focus: 0 0 0 3px rgba(99,102,241,0.20);
+
+    /* ===== 전환 ===== */
+    --ease:      0.18s ease;
+    --ease-slow: 0.30s ease;
+}
