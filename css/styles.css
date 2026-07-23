@@ -7,7 +7,7 @@
 }
 
 html {
-    font-size: 16px;
+    font-size: 18px;
     -webkit-tap-highlight-color: transparent;
 }
 
@@ -181,14 +181,14 @@ input, select, textarea {
 }
 
 .panel-title {
-    font-size: var(--font-xl);
+    font-size: var(--font-2xl);
     font-weight: 800;
     color: var(--text);
     letter-spacing: -0.5px;
 }
 
 .panel-subtitle {
-    font-size: var(--font-sm);
+    font-size: var(--font-base);
     color: var(--text-muted);
     margin-top: 3px;
 }

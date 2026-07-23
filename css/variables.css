@@ -35,15 +35,15 @@
     --header-h:       72px;
     --panel-pad:      32px;
 
-    /* ===== 태블릿 폰트 크기 ===== */
-    --font-xs:   11px;
-    --font-sm:   13px;
-    --font-base: 15px;
-    --font-md:   16px;
-    --font-lg:   18px;
-    --font-xl:   22px;
-    --font-2xl:  28px;
-    --font-3xl:  36px;
+    /* ===== 아이·태블릿용 큰 글씨 ===== */
+    --font-xs:   15px;
+    --font-sm:   17px;
+    --font-base: 19px;
+    --font-md:   20px;
+    --font-lg:   24px;
+    --font-xl:   28px;
+    --font-2xl:  34px;
+    --font-3xl:  42px;
 
     /* ===== 여백 ===== */
     --gap-xs:  4px;
