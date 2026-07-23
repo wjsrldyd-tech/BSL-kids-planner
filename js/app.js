@@ -1,19 +1,18 @@
-/* ===== BSL 키즈 플래너 — 메인 로직 ===== */
-/* localStorage 기반 프로토타입 */
+/* ===== BSL 키즈 플래너 — 학습 체크리스트 ===== */
 (function () {
     'use strict';
 
     /* ===================================================
        상수
        =================================================== */
-    var ADMIN_PIN = '100200';
+    var ADMIN_PIN   = '100200';
     var PROFILE_KEY = 'bsl-active-profile';
 
     var STORAGE = {
-        CHILDREN:  'bsl-kids-children',
-        SCHEDULES: 'bsl-kids-schedules',
-        TODOS:     'bsl-kids-todos',
-        REWARDS:   'bsl-kids-rewards',
+        CHILDREN: 'bsl-kids-children',
+        TASKS:    'bsl-kids-tasks',    /* 학습 항목 템플릿 */
+        LOGS:     'bsl-kids-logs',     /* 날짜별 체크 기록 */
+        REWARDS:  'bsl-kids-rewards',
     };
 
     var DEFAULT_CHILDREN = [
@@ -22,28 +21,24 @@
         { id: 'c3', name: '전하연', emoji: '🌿', color: '#10B981', colorBg: 'rgba(16,185,129,0.10)' },
     ];
 
-    var DAY_NAMES   = ['일', '월', '화', '수', '목', '금', '토'];
-    var DAY_FULL    = ['일요일','월요일','화요일','수요일','목요일','금요일','토요일'];
-
-    var CAT_EMOJI = {
-        '학원': '🏫', '숙제': '📝', '운동': '🏃', '약속': '🤝', '기타': '📌'
-    };
+    var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+    var DAY_FULL  = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 
     /* ===================================================
        상태
        =================================================== */
     var state = {
-        panel:           'today',
-        children:        [],
-        schedules:       [],
-        todos:           [],
-        rewards:         [],
-        weekOffset:      0,
-        scheduleFilter:  'all',
-        todoFilter:      'all',
-        todoDateFilter:  'today',
-        mode:            'none', /* 'kid' | 'admin' | 'none' */
-        activeChildId:   '',
+        panel:          'today',
+        children:       [],
+        tasks:          [],
+        logs:           [],
+        rewards:        [],
+        weekOffset:     0,
+        historyMonth:   null,
+        historyDate:    null,
+        weeklyChildId:  '',
+        mode:           'none',
+        activeChildId:  '',
     };
 
     /* ===================================================
@@ -53,16 +48,16 @@
         try {
             var c = localStorage.getItem(STORAGE.CHILDREN);
             state.children = c ? JSON.parse(c) : JSON.parse(JSON.stringify(DEFAULT_CHILDREN));
-        } catch(e) {
+        } catch (e) {
             state.children = JSON.parse(JSON.stringify(DEFAULT_CHILDREN));
         }
-        try { state.schedules = JSON.parse(localStorage.getItem(STORAGE.SCHEDULES)) || []; } catch(e) { state.schedules = []; }
-        try { state.todos     = JSON.parse(localStorage.getItem(STORAGE.TODOS))     || []; } catch(e) { state.todos = [];  }
-        try { state.rewards   = JSON.parse(localStorage.getItem(STORAGE.REWARDS))   || []; } catch(e) { state.rewards = []; }
+        try { state.tasks   = JSON.parse(localStorage.getItem(STORAGE.TASKS))   || []; } catch (e) { state.tasks = [];   }
+        try { state.logs    = JSON.parse(localStorage.getItem(STORAGE.LOGS))    || []; } catch (e) { state.logs = [];    }
+        try { state.rewards = JSON.parse(localStorage.getItem(STORAGE.REWARDS)) || []; } catch (e) { state.rewards = []; }
     }
 
     function save(key, data) {
-        try { localStorage.setItem(key, JSON.stringify(data)); } catch(e) { /* ignore */ }
+        try { localStorage.setItem(key, JSON.stringify(data)); } catch (e) { /* ignore */ }
     }
 
     function readProfile() {
@@ -70,40 +65,27 @@
             var raw = sessionStorage.getItem(PROFILE_KEY);
             if (!raw) return null;
             var p = JSON.parse(raw);
-            if (!p || !p.mode) return null;
-            return p;
-        } catch (e) {
-            return null;
-        }
+            return (p && p.mode) ? p : null;
+        } catch (e) { return null; }
     }
 
     function writeProfile(p) {
-        try {
-            sessionStorage.setItem(PROFILE_KEY, JSON.stringify(p));
-        } catch (e) {
-            /* ignore */
-        }
+        try { sessionStorage.setItem(PROFILE_KEY, JSON.stringify(p)); } catch (e) {}
     }
 
     function clearProfile() {
-        try {
-            sessionStorage.removeItem(PROFILE_KEY);
-        } catch (e) {
-            /* ignore */
-        }
+        try { sessionStorage.removeItem(PROFILE_KEY); } catch (e) {}
     }
 
-    function isAdmin() {
-        return state.mode === 'admin';
-    }
+    /* ===================================================
+       모드 헬퍼
+       =================================================== */
+    function isAdmin() { return state.mode === 'admin'; }
+    function isKid()   { return state.mode === 'kid';   }
 
-    function isKid() {
-        return state.mode === 'kid';
-    }
-
-    function mustAdmin(actionLabel) {
+    function mustAdmin(label) {
         if (isAdmin()) return true;
-        showToast((actionLabel || '이 기능') + '은(는) 관리자만 할 수 있어요');
+        showToast((label || '이 기능') + '은(는) 관리자만 할 수 있어요');
         return false;
     }
 
@@ -122,7 +104,7 @@
 
     function getWeekDays(offset) {
         var now = new Date();
-        var dow = now.getDay(); /* 0=Sun → 일~토 */
+        var dow = now.getDay();
         var sun = new Date(now);
         sun.setDate(now.getDate() - dow + (offset || 0) * 7);
         var days = [];
@@ -134,14 +116,13 @@
         return days;
     }
 
-    function isThisWeek(ds) {
-        return getWeekDays(0).indexOf(ds) !== -1;
-    }
-
     function genId() {
         return Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     }
 
+    /* ===================================================
+       데이터 헬퍼
+       =================================================== */
     function getChild(id) {
         for (var i = 0; i < state.children.length; i++) {
             if (state.children[i].id === id) return state.children[i];
@@ -154,6 +135,27 @@
         return getChild(state.activeChildId);
     }
 
+    /* 특정 아이의 특정 요일 학습 항목 */
+    function getTasksForDay(childId, dow) {
+        return state.tasks.filter(function (t) {
+            if (t.childId !== childId) return false;
+            if (!t.days || t.days.length === 0) return true; /* 매일 */
+            return t.days.indexOf(dow) !== -1;
+        }).sort(function (a, b) {
+            return (a.order || 0) - (b.order || 0);
+        });
+    }
+
+    /* 특정 항목+날짜의 로그 조회 */
+    function getLog(taskId, date) {
+        for (var i = 0; i < state.logs.length; i++) {
+            if (state.logs[i].taskId === taskId && state.logs[i].date === date) {
+                return state.logs[i];
+            }
+        }
+        return null;
+    }
+
     /* ===================================================
        토스트
        =================================================== */
@@ -164,9 +166,7 @@
         el.textContent = msg;
         el.classList.add('is-visible');
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(function () {
-            el.classList.remove('is-visible');
-        }, 2200);
+        toastTimer = setTimeout(function () { el.classList.remove('is-visible'); }, 2200);
     }
 
     /* ===================================================
@@ -174,7 +174,10 @@
        =================================================== */
     function openModal(id) {
         var el = document.getElementById(id);
-        if (el) { el.hidden = false; el.querySelector('input,select')?.focus(); }
+        if (!el) return;
+        el.hidden = false;
+        var inp = el.querySelector('input:not([type=hidden]),select,textarea');
+        if (inp) setTimeout(function () { inp.focus(); }, 80);
     }
 
     function closeModal(id) {
@@ -195,29 +198,25 @@
     function hideGate() {
         var gate = document.getElementById('profileGate');
         if (gate) gate.hidden = true;
+        document.body.style.overflow = '';
     }
 
     function renderGateChoices() {
         var list = document.getElementById('kidChoiceList');
         if (!list) return;
-
         var html = '';
         state.children.forEach(function (c) {
             html += '<button type="button" class="gate-choice" data-child="' + c.id + '" style="--card-color:' + c.color + ';">'
                 + '<span class="gate-choice-emoji" aria-hidden="true">' + c.emoji + '</span>'
                 + '<span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0">'
                 + '<span class="gate-choice-name">' + esc(c.name) + '</span>'
-                + '<span class="gate-choice-hint">내 일정 · 내 할일</span>'
+                + '<span class="gate-choice-hint">오늘 학습 확인하기</span>'
                 + '</span>'
                 + '</button>';
         });
         list.innerHTML = html;
-
         list.querySelectorAll('.gate-choice').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                var cid = btn.dataset.child;
-                selectKid(cid);
-            });
+            btn.addEventListener('click', function () { selectKid(btn.dataset.child); });
         });
     }
 
@@ -226,8 +225,7 @@
         if (!c) return;
         state.mode = 'kid';
         state.activeChildId = childId;
-        state.scheduleFilter = childId;
-        state.todoFilter = childId;
+        state.weeklyChildId = childId;
         writeProfile({ mode: 'kid', childId: childId });
         hideGate();
         applyModeUI();
@@ -237,8 +235,7 @@
     function selectAdmin() {
         state.mode = 'admin';
         state.activeChildId = '';
-        state.scheduleFilter = 'all';
-        state.todoFilter = 'all';
+        state.weeklyChildId = state.children.length > 0 ? state.children[0].id : '';
         writeProfile({ mode: 'admin' });
         hideGate();
         applyModeUI();
@@ -254,13 +251,11 @@
             } else if (isKid()) {
                 var c = activeChild();
                 pill.hidden = false;
-                pill.textContent = (c ? (c.emoji + ' ' + c.name) : '아이');
+                pill.textContent = c ? (c.emoji + ' ' + c.name) : '아이';
             } else {
                 pill.hidden = true;
             }
         }
-
-        /* 설정 탭: 아이 모드에서는 숨김(관리자만) */
         var settingsBtn = document.querySelector('.nav-btn--settings');
         if (settingsBtn) settingsBtn.style.display = isAdmin() ? '' : 'none';
     }
@@ -269,12 +264,10 @@
        네비게이션
        =================================================== */
     function switchPanel(name) {
-        /* 아이 모드는 설정 화면 진입 불가 */
         if (name === 'settings' && !isAdmin()) {
             showToast('설정은 관리자만 볼 수 있어요');
             name = 'today';
         }
-
         state.panel = name;
         document.querySelectorAll('.panel').forEach(function (p) {
             p.classList.toggle('is-active', p.dataset.panel === name);
@@ -289,15 +282,15 @@
     function renderPanel(name) {
         switch (name) {
             case 'today':    renderToday();    break;
-            case 'schedule': renderSchedule(); break;
-            case 'todo':     renderTodo();     break;
+            case 'weekly':   renderWeekly();   break;
+            case 'history':  renderHistory();  break;
             case 'reward':   renderReward();   break;
             case 'settings': renderSettings(); break;
         }
     }
 
     /* ===================================================
-       오늘 패널
+       오늘 패널 — 학습 토글 버튼
        =================================================== */
     function renderToday() {
         var now   = new Date();
@@ -306,94 +299,130 @@
         if (el) el.textContent = label;
 
         var today = todayStr();
-        var grid  = document.getElementById('childrenGrid');
-        if (!grid) return;
+        var dow   = now.getDay();
+        var wrap  = document.getElementById('todayContent');
+        if (!wrap) return;
 
-        /* 아이 모드에서는 오늘 상단 추가 버튼 숨김 */
-        var btnAddScheduleToday = document.getElementById('btnAddScheduleToday');
-        var btnAddTodoToday     = document.getElementById('btnAddTodoToday');
-        if (btnAddScheduleToday) btnAddScheduleToday.style.display = isAdmin() ? '' : 'none';
-        if (btnAddTodoToday)     btnAddTodoToday.style.display     = isAdmin() ? '' : 'none';
+        /* 관리자 전용 버튼 */
+        var actions = document.getElementById('todayActions');
+        if (actions) {
+            actions.innerHTML = isAdmin()
+                ? '<button class="btn-primary" id="btnGiveRewardToday">⭐ 스티커 주기</button>'
+                : '';
+            if (isAdmin()) {
+                document.getElementById('btnGiveRewardToday')?.addEventListener('click', function () {
+                    openRewardModal(state.children[0]?.id || '');
+                });
+            }
+        }
 
         var html = '';
-        var list = isKid() ? [activeChild()].filter(Boolean) : state.children.slice();
-        list.forEach(function (child) {
 
-            /* 오늘 일정 (반복 포함) */
-            var sched = state.schedules.filter(function (s) {
-                if (s.childId !== child.id) return false;
-                if (s.isRepeat && s.repeatDays && s.repeatDays.length) {
-                    var dow = new Date(today + 'T00:00:00').getDay();
-                    return s.repeatDays.indexOf(dow) !== -1;
-                }
-                return s.date === today;
-            }).sort(function (a, b) {
-                return (a.time || '99:99').localeCompare(b.time || '99:99');
-            });
+        if (isKid()) {
+            /* ─── 아이 모드: 본인 학습 항목만 토글 버튼으로 표시 ─── */
+            var child = activeChild();
+            if (!child) { wrap.innerHTML = ''; return; }
 
-            /* 오늘 할일 */
-            var todos    = state.todos.filter(function (t) { return t.childId === child.id && t.date === today; });
-            var doneCnt  = todos.filter(function (t) { return t.isDone; }).length;
+            var tasks   = getTasksForDay(child.id, dow);
+            var doneCnt = tasks.filter(function (t) {
+                var log = getLog(t.id, today);
+                return log && log.isDone;
+            }).length;
+            var pct = tasks.length > 0 ? Math.round(doneCnt / tasks.length * 100) : 0;
 
-            /* 포인트 합계 */
-            var pts = state.rewards.filter(function (r) { return r.childId === child.id; })
-                          .reduce(function (s, r) { return s + (r.points || 0); }, 0);
+            html += '<div class="today-kid-view">';
 
-            var schedHtml = sched.length === 0
-                ? '<p class="child-empty">일정 없음</p>'
-                : sched.slice(0, 4).map(function (s) {
-                    return '<div class="schedule-chip">'
-                        + (s.time ? '<span class="chip-time">' + s.time.slice(0, 5) + '</span>' : '')
-                        + '<span class="chip-title">' + (CAT_EMOJI[s.category] || '📌') + ' ' + esc(s.title) + '</span>'
-                        + '</div>';
-                }).join('')
-                + (sched.length > 4 ? '<p class="chip-more">+' + (sched.length - 4) + '개 더</p>' : '');
-
-            var todoHtml = todos.length === 0
-                ? '<p class="child-empty">할일 없음</p>'
-                : todos.slice(0, 4).map(function (t) {
-                    return '<div class="todo-chip' + (t.isDone ? ' is-done' : '') + '">'
-                        + '<button class="todo-check" data-todo="' + t.id + '" title="완료 토글">'
-                        + (t.isDone ? '✅' : '⬜') + '</button>'
-                        + '<span class="todo-chip-title">' + esc(t.title) + '</span>'
-                        + '</div>';
-                }).join('')
-                + (todos.length > 4 ? '<p class="chip-more">+' + (todos.length - 4) + '개 더</p>' : '');
-
-            html += '<div class="child-card" style="--card-color:' + child.color + ';--card-bg:' + child.colorBg + '">'
-                + '<div class="child-card-header">'
-                + '<span class="child-emoji">' + child.emoji + '</span>'
-                + '<div style="flex:1;min-width:0">'
-                + '<h3 class="child-name">' + esc(child.name) + '</h3>'
-                + '<span class="child-points">⭐ ' + pts + '점</span>'
+            /* 진행 바 */
+            html += '<div class="today-progress-wrap">'
+                + '<div class="today-progress-label">'
+                + '<span>' + doneCnt + ' / ' + tasks.length + ' 완료</span>'
+                + '<span>' + pct + '%</span>'
                 + '</div>'
-                + (isAdmin() ? '<button class="btn-add-sticker" data-child="' + child.id + '" title="스티커 주기">+⭐</button>' : '')
-                + '</div>'
-                + '<div class="child-card-body">'
-                + '<div>'
-                + '<p class="child-section-title">📅 오늘 일정</p>'
-                + schedHtml
-                + '</div>'
-                + '<div>'
-                + '<p class="child-section-title">✅ 할일 (' + doneCnt + '/' + todos.length + ')</p>'
-                + todoHtml
-                + '</div>'
+                + '<div class="today-progress-bar">'
+                + '<div class="today-progress-fill" style="width:' + pct + '%;background:' + child.color + '"></div>'
                 + '</div>'
                 + '</div>';
-        });
 
-        grid.innerHTML = html;
+            if (tasks.length === 0) {
+                html += '<div class="empty-state">'
+                    + '<span class="empty-icon">📚</span>'
+                    + '<p class="empty-title">오늘 학습 항목이 없어요</p>'
+                    + '<p class="empty-hint">관리자에게 학습 항목 추가를 요청해요</p>'
+                    + '</div>';
+            } else {
+                html += '<div class="task-list">';
+                tasks.forEach(function (t) {
+                    var log    = getLog(t.id, today);
+                    var isDone = !!(log && log.isDone);
+                    html += '<button class="task-toggle-btn' + (isDone ? ' is-done' : '') + '"'
+                        + ' data-task="' + t.id + '"'
+                        + ' style="--task-color:' + child.color + ';--task-bg:' + child.colorBg + '">'
+                        + '<span class="task-toggle-icon">' + (isDone ? '✅' : '⬜') + '</span>'
+                        + '<span class="task-toggle-label">' + esc(t.title) + '</span>'
+                        + '</button>';
+                });
+                html += '</div>';
+            }
 
-        /* 할일 체크 */
-        grid.querySelectorAll('.todo-check').forEach(function (btn) {
-            btn.addEventListener('click', function (e) {
-                e.stopPropagation();
-                toggleTodo(btn.dataset.todo);
+            if (tasks.length > 0 && doneCnt === tasks.length) {
+                html += '<div class="today-all-done">🎉 오늘 학습 완료! 정말 대단해요!</div>';
+            }
+
+            html += '</div>';
+
+        } else {
+            /* ─── 관리자 모드: 전체 아이 카드 요약 ─── */
+            html += '<div class="children-grid">';
+            state.children.forEach(function (child) {
+                var tasks   = getTasksForDay(child.id, dow);
+                var doneCnt = tasks.filter(function (t) {
+                    var log = getLog(t.id, today);
+                    return log && log.isDone;
+                }).length;
+                var pct = tasks.length > 0 ? Math.round(doneCnt / tasks.length * 100) : 0;
+
+                html += '<div class="child-card" style="--card-color:' + child.color + ';--card-bg:' + child.colorBg + '">'
+                    + '<div class="child-card-header">'
+                    + '<span class="child-emoji">' + child.emoji + '</span>'
+                    + '<div style="flex:1;min-width:0">'
+                    + '<h3 class="child-name">' + esc(child.name) + '</h3>'
+                    + '<span class="child-points">' + doneCnt + ' / ' + tasks.length + ' 완료</span>'
+                    + '</div>'
+                    + '<button class="btn-add-sticker" data-child="' + child.id + '" title="스티커 주기">+⭐</button>'
+                    + '</div>';
+
+                if (tasks.length > 0) {
+                    html += '<div class="today-progress-bar" style="margin:10px 0 12px">'
+                        + '<div class="today-progress-fill" style="width:' + pct + '%;background:' + child.color + '"></div>'
+                        + '</div>';
+                    html += '<div class="admin-task-summary">';
+                    tasks.forEach(function (t) {
+                        var log    = getLog(t.id, today);
+                        var isDone = !!(log && log.isDone);
+                        html += '<div class="admin-task-row' + (isDone ? ' is-done' : '') + '">'
+                            + '<span>' + (isDone ? '✅' : '⬜') + '</span>'
+                            + '<span>' + esc(t.title) + '</span>'
+                            + '</div>';
+                    });
+                    html += '</div>';
+                } else {
+                    html += '<p class="child-empty">학습 항목 없음 — 설정에서 추가하세요</p>';
+                }
+
+                html += '</div>';
             });
+            html += '</div>';
+        }
+
+        wrap.innerHTML = html;
+
+        /* 토글 버튼 이벤트 */
+        wrap.querySelectorAll('.task-toggle-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () { toggleLog(btn.dataset.task, today); });
         });
 
-        /* 스티커 주기 */
-        grid.querySelectorAll('.btn-add-sticker').forEach(function (btn) {
+        /* 관리자: 스티커 버튼 */
+        wrap.querySelectorAll('.btn-add-sticker').forEach(function (btn) {
             btn.addEventListener('click', function (e) {
                 e.stopPropagation();
                 openRewardModal(btn.dataset.child);
@@ -402,27 +431,53 @@
     }
 
     /* ===================================================
-       일정 패널 — 주간 캘린더
+       로그 토글
        =================================================== */
-    function renderSchedule() {
-        var days = getWeekDays(state.weekOffset);
+    function toggleLog(taskId, date) {
+        var task = null;
+        for (var i = 0; i < state.tasks.length; i++) {
+            if (state.tasks[i].id === taskId) { task = state.tasks[i]; break; }
+        }
+        if (!task) return;
 
-        /* 주 레이블 */
-        var s = new Date(days[0] + 'T00:00:00');
-        var e = new Date(days[6] + 'T00:00:00');
-        var wl = document.getElementById('weekLabel');
+        var found = false;
+        for (var i = 0; i < state.logs.length; i++) {
+            if (state.logs[i].taskId === taskId && state.logs[i].date === date) {
+                state.logs[i].isDone = !state.logs[i].isDone;
+                state.logs[i].doneAt = state.logs[i].isDone ? new Date().toISOString() : null;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            state.logs.push({
+                id:        genId(),
+                childId:   task.childId,
+                taskId:    taskId,
+                date:      date,
+                isDone:    true,
+                doneAt:    new Date().toISOString(),
+            });
+        }
+        save(STORAGE.LOGS, state.logs);
+        renderPanel(state.panel);
+    }
+
+    /* ===================================================
+       주간 패널 — 7일 이행 보드
+       =================================================== */
+    function renderWeekly() {
+        var days = getWeekDays(state.weekOffset);
+        var s    = new Date(days[0] + 'T00:00:00');
+        var e    = new Date(days[6] + 'T00:00:00');
+        var wl   = document.getElementById('weekLabel');
         if (wl) wl.textContent = (s.getMonth() + 1) + '.' + s.getDate() + ' ~ ' + (e.getMonth() + 1) + '.' + e.getDate();
 
-        /* 필터 바 */
-        if (isAdmin()) {
-            renderFilterBar('scheduleFilterBar', 'schedule');
-        } else {
-            var fb = document.getElementById('scheduleFilterBar');
-            if (fb) fb.innerHTML = '';
-        }
+        renderWeeklyFilterBar();
 
-        /* 캘린더 그리드 */
-        var grid  = document.getElementById('weekGrid');
+        var childId = isKid() ? state.activeChildId : state.weeklyChildId;
+        var child   = getChild(childId);
+        var grid    = document.getElementById('weeklyGrid');
         if (!grid) return;
 
         var today = todayStr();
@@ -430,198 +485,232 @@
 
         days.forEach(function (ds) {
             var d        = new Date(ds + 'T00:00:00');
-            var isToday  = ds === today;
             var dow      = d.getDay();
-            var isSat    = dow === 6;
-            var isSun    = dow === 0;
-
-            var sched = state.schedules.filter(function (s) {
-                if (isKid()) {
-                    if (s.childId !== state.activeChildId) return false;
-                } else {
-                    if (state.scheduleFilter !== 'all' && s.childId !== state.scheduleFilter) return false;
-                }
-                if (s.isRepeat && s.repeatDays && s.repeatDays.length) {
-                    return s.repeatDays.indexOf(dow) !== -1;
-                }
-                return s.date === ds;
-            }).sort(function (a, b) {
-                return (a.time || '99:99').localeCompare(b.time || '99:99');
-            });
+            var isToday  = ds === today;
+            var isFuture = ds > today;
+            var tasks    = child ? getTasksForDay(child.id, dow) : [];
+            var doneCnt  = tasks.filter(function (t) {
+                var log = getLog(t.id, ds);
+                return log && log.isDone;
+            }).length;
 
             var cls = 'week-day'
-                + (isToday ? ' is-today' : '')
-                + (isSat ? ' is-saturday' : '')
-                + (isSun ? ' is-sunday' : '');
+                + (isToday  ? ' is-today'    : '')
+                + (dow === 0 ? ' is-sunday'   : '')
+                + (dow === 6 ? ' is-saturday' : '');
 
-            var evHtml = sched.map(function (s) {
-                var child = getChild(s.childId);
-                var col   = child ? child.color : '#6366F1';
-                return '<div class="event-chip" style="--event-color:' + col + '" data-sid="' + s.id + '">'
-                    + (s.time ? '<span class="event-time">' + s.time.slice(0, 5) + '</span>' : '')
-                    + '<span class="event-title">' + esc(s.title) + '</span>'
-                    + (isAdmin() ? '<button class="event-del" data-sid="' + s.id + '" title="삭제">×</button>' : '')
-                    + '</div>';
-            }).join('');
-
-            html += '<div class="' + cls + '" data-date="' + ds + '">'
+            html += '<div class="' + cls + '">'
                 + '<div class="day-header">'
                 + '<span class="day-name">' + DAY_NAMES[dow] + '</span>'
                 + '<span class="day-num' + (isToday ? ' is-today-badge' : '') + '">' + d.getDate() + '</span>'
                 + '</div>'
-                + '<div class="day-events">'
-                + evHtml
-                + (isAdmin() ? '<button class="btn-add-event" data-date="' + ds + '" title="일정 추가">+</button>' : '')
-                + '</div>'
-                + '</div>';
+                + '<div class="day-events">';
+
+            if (!child || tasks.length === 0) {
+                html += '<p class="weekly-no-task">-</p>';
+            } else if (isFuture) {
+                html += '<p class="weekly-future">' + tasks.length + '개 예정</p>';
+            } else {
+                var color = child.color;
+                var isAll = doneCnt === tasks.length;
+                html += '<p class="weekly-fraction' + (isAll ? ' is-complete' : '') + '" style="color:' + color + '">'
+                    + doneCnt + '<span>/' + tasks.length + '</span></p>';
+                tasks.forEach(function (t) {
+                    var log    = getLog(t.id, ds);
+                    var isDone = !!(log && log.isDone);
+                    html += '<div class="weekly-task-row' + (isDone ? ' is-done' : '') + '">'
+                        + '<span class="weekly-dot" style="background:' + (isDone ? color : '#d1d5db') + '"></span>'
+                        + '<span class="weekly-task-name">' + esc(t.title) + '</span>'
+                        + '</div>';
+                });
+            }
+
+            html += '</div></div>';
         });
 
         grid.innerHTML = html;
-
-        /* 이벤트 바인딩 */
-        if (isAdmin()) {
-            grid.querySelectorAll('.btn-add-event').forEach(function (btn) {
-                btn.addEventListener('click', function () { openScheduleModal(null, btn.dataset.date); });
-            });
-            grid.querySelectorAll('.event-del').forEach(function (btn) {
-                btn.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    if (confirm('이 일정을 삭제할까요?')) deleteSchedule(btn.dataset.sid);
-                });
-            });
-        }
     }
 
-    /* ===================================================
-       할일 패널
-       =================================================== */
-    function renderTodo() {
-        if (isAdmin()) {
-            renderFilterBar('todoFilterBar', 'todo');
-        } else {
-            var tb = document.getElementById('todoFilterBar');
-            if (tb) tb.innerHTML = '';
-        }
-
-        var wrap = document.getElementById('todoListWrap');
-        if (!wrap) return;
-
-        /* 필터 적용 */
-        var today = todayStr();
-        var list  = state.todos.filter(function (t) {
-            if (isKid()) {
-                if (t.childId !== state.activeChildId) return false;
-            } else {
-                if (state.todoFilter !== 'all' && t.childId !== state.todoFilter) return false;
-            }
-            if (state.todoDateFilter === 'today') return t.date === today;
-            if (state.todoDateFilter === 'week')  return isThisWeek(t.date);
-            return true;
-        });
-
-        list.sort(function (a, b) {
-            if (a.isDone !== b.isDone) return a.isDone ? 1 : -1;
-            return a.date.localeCompare(b.date);
-        });
-
-        if (list.length === 0) {
-            wrap.innerHTML = '<div class="empty-state">'
-                + '<span class="empty-icon">✅</span>'
-                + '<p class="empty-title">할일이 없어요!</p>'
-                + '<p class="empty-hint">+ 할일 추가를 눌러 시작하세요</p>'
-                + '</div>';
-            return;
-        }
+    function renderWeeklyFilterBar() {
+        var bar = document.getElementById('weeklyFilterBar');
+        if (!bar) return;
+        if (isKid()) { bar.innerHTML = ''; return; }
 
         var html = '';
-        list.forEach(function (t) {
-            var child   = getChild(t.childId);
-            var color   = child ? child.color   : '#888';
-            var colorBg = child ? child.colorBg : '#f0f0f0';
-
-            var checkStyle = t.isDone
-                ? 'background:' + color + ';border-color:' + color
-                : 'border-color:' + color;
-            var checkInner = t.isDone
-                ? '<svg width="13" height="13" viewBox="0 0 13 13" fill="none">'
-                  + '<polyline points="2,7 5,11 11,3" stroke="white" stroke-width="2.2" '
-                  + 'stroke-linecap="round" stroke-linejoin="round"/></svg>'
-                : '';
-
-            html += '<div class="todo-item' + (t.isDone ? ' is-done' : '') + '" data-id="' + t.id + '">'
-                + '<button class="todo-checkbox" data-todo="' + t.id + '" style="' + checkStyle + '">'
-                + checkInner + '</button>'
-                + '<div class="todo-content">'
-                + '<span class="todo-title">' + esc(t.title) + '</span>'
-                + '<div class="todo-meta">'
-                + (child ? '<span class="todo-child-badge" style="background:' + colorBg + ';color:' + color + '">'
-                    + child.emoji + ' ' + esc(child.name) + '</span>' : '')
-                + '<span class="todo-date">' + formatDate(t.date) + '</span>'
-                + (t.points > 1 ? '<span class="todo-points">+' + t.points + '⭐</span>' : '')
-                + '</div>'
-                + '</div>'
-                + (isAdmin() ? '<button class="todo-delete" data-todo="' + t.id + '" title="삭제">🗑</button>' : '')
-                + '</div>';
+        state.children.forEach(function (c) {
+            var active = state.weeklyChildId === c.id;
+            var style  = active ? 'background:' + c.colorBg + ';border-color:' + c.color + ';color:' + c.color : '';
+            html += '<button class="filter-btn' + (active ? ' is-active' : '') + '" data-wcid="' + c.id + '" style="' + style + '">'
+                + c.emoji + ' ' + esc(c.name) + '</button>';
         });
+        bar.innerHTML = html;
 
-        wrap.innerHTML = html;
-
-        wrap.querySelectorAll('.todo-checkbox').forEach(function (btn) {
-            btn.addEventListener('click', function () { toggleTodo(btn.dataset.todo); });
-        });
-        if (isAdmin()) {
-            wrap.querySelectorAll('.todo-delete').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    if (confirm('이 할일을 삭제할까요?')) deleteTodo(btn.dataset.todo);
-                });
+        bar.querySelectorAll('[data-wcid]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                state.weeklyChildId = btn.dataset.wcid;
+                renderWeekly();
             });
-        }
+        });
     }
 
     /* ===================================================
-       필터 바 렌더링 (일정/할일 공통)
+       기록 패널 — 달력 + 일별 상세
        =================================================== */
-    function renderFilterBar(barId, type) {
-        var bar = document.getElementById(barId);
+    function renderHistory() {
+        if (!state.historyMonth) {
+            var n = new Date();
+            state.historyMonth = n.getFullYear() + '-' + String(n.getMonth() + 1).padStart(2, '0');
+        }
+        if (!state.historyDate) state.historyDate = todayStr();
+
+        renderHistoryFilterBar();
+        renderHistoryCalendar();
+        renderHistoryDetail();
+    }
+
+    function renderHistoryFilterBar() {
+        var bar = document.getElementById('historyFilterBar');
         if (!bar) return;
+        if (isKid()) { bar.innerHTML = ''; return; }
 
-        var filterKey    = type === 'schedule' ? 'scheduleFilter' : 'todoFilter';
-        var currentChild = state[filterKey];
-
-        var html = '<button class="filter-btn' + (currentChild === 'all' ? ' is-active' : '') + '" data-child="all">전체</button>';
+        var html = '';
         state.children.forEach(function (c) {
-            var active = currentChild === c.id;
+            var active = state.weeklyChildId === c.id;
             var style  = active ? 'background:' + c.colorBg + ';border-color:' + c.color + ';color:' + c.color : '';
-            html += '<button class="filter-btn' + (active ? ' is-active' : '') + '" data-child="' + c.id + '" style="' + style + '">'
+            html += '<button class="filter-btn' + (active ? ' is-active' : '') + '" data-hcid="' + c.id + '" style="' + style + '">'
                 + c.emoji + ' ' + esc(c.name) + '</button>';
         });
-
-        /* 할일일 때 날짜 필터 추가 */
-        if (type === 'todo') {
-            html += '<span class="filter-divider" aria-hidden="true"></span>';
-            ['today', 'week', 'all'].forEach(function (df) {
-                var label = { today: '오늘', week: '이번주', all: '전체' }[df];
-                html += '<button class="filter-btn' + (state.todoDateFilter === df ? ' is-active' : '') + '" data-date="' + df + '">' + label + '</button>';
-            });
-        }
-
         bar.innerHTML = html;
 
-        /* 클릭 이벤트 */
-        bar.querySelectorAll('[data-child]').forEach(function (btn) {
+        bar.querySelectorAll('[data-hcid]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                state[filterKey] = btn.dataset.child;
-                renderPanel(state.panel);
+                state.weeklyChildId = btn.dataset.hcid;
+                renderHistory();
             });
         });
-        if (type === 'todo') {
-            bar.querySelectorAll('[data-date]').forEach(function (btn) {
-                btn.addEventListener('click', function () {
-                    state.todoDateFilter = btn.dataset.date;
-                    renderTodo();
-                });
-            });
+    }
+
+    function renderHistoryCalendar() {
+        var calWrap = document.getElementById('historyCalendar');
+        if (!calWrap) return;
+
+        var parts        = state.historyMonth.split('-');
+        var year         = parseInt(parts[0], 10);
+        var month        = parseInt(parts[1], 10) - 1;
+        var today        = todayStr();
+        var childId      = isKid() ? state.activeChildId : state.weeklyChildId;
+        var child        = getChild(childId);
+        var firstDow     = new Date(year, month, 1).getDay();
+        var daysInMonth  = new Date(year, month + 1, 0).getDate();
+
+        var html = '<div class="cal-header">'
+            + '<button class="btn-icon" id="btnPrevMonth">‹</button>'
+            + '<span class="cal-month-label">' + year + '년 ' + (month + 1) + '월</span>'
+            + '<button class="btn-icon" id="btnNextMonth">›</button>'
+            + '</div>'
+            + '<div class="cal-grid">';
+
+        DAY_NAMES.forEach(function (n, i) {
+            html += '<div class="cal-dow' + (i === 0 ? ' is-sunday' : i === 6 ? ' is-saturday' : '') + '">' + n + '</div>';
+        });
+
+        for (var i = 0; i < firstDow; i++) {
+            html += '<div class="cal-cell cal-cell--empty"></div>';
         }
+
+        for (var d = 1; d <= daysInMonth; d++) {
+            var ds       = year + '-' + String(month + 1).padStart(2, '0') + '-' + String(d).padStart(2, '0');
+            var dow      = new Date(ds + 'T00:00:00').getDay();
+            var tasks    = child ? getTasksForDay(child.id, dow) : [];
+            var doneCnt  = tasks.filter(function (t) {
+                var log = getLog(t.id, ds);
+                return log && log.isDone;
+            }).length;
+            var isSel    = ds === state.historyDate;
+            var isFuture = ds > today;
+            var isToday  = ds === today;
+
+            var cls = 'cal-cell'
+                + (isSel    ? ' is-selected' : '')
+                + (isToday  ? ' is-today'    : '')
+                + (isFuture ? ' is-future'   : '');
+
+            html += '<div class="' + cls + '" data-date="' + ds + '">'
+                + '<span class="cal-day-num' + (dow === 0 ? ' is-sunday' : dow === 6 ? ' is-saturday' : '') + '">' + d + '</span>';
+
+            if (!isFuture && tasks.length > 0) {
+                var color   = child ? child.color : '#888';
+                var allDone = doneCnt === tasks.length;
+                html += '<span class="cal-fraction" style="color:' + (allDone ? color : 'var(--text-muted)') + '">'
+                    + doneCnt + '/' + tasks.length + '</span>';
+            }
+            html += '</div>';
+        }
+        html += '</div>';
+
+        calWrap.innerHTML = html;
+
+        document.getElementById('btnPrevMonth')?.addEventListener('click', function () {
+            var d = new Date(year, month - 1, 1);
+            state.historyMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            renderHistoryCalendar();
+        });
+        document.getElementById('btnNextMonth')?.addEventListener('click', function () {
+            var d = new Date(year, month + 1, 1);
+            state.historyMonth = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+            renderHistoryCalendar();
+        });
+
+        calWrap.querySelectorAll('.cal-cell[data-date]').forEach(function (cell) {
+            cell.addEventListener('click', function () {
+                state.historyDate = cell.dataset.date;
+                calWrap.querySelectorAll('.cal-cell').forEach(function (c) { c.classList.remove('is-selected'); });
+                cell.classList.add('is-selected');
+                renderHistoryDetail();
+            });
+        });
+    }
+
+    function renderHistoryDetail() {
+        var detail  = document.getElementById('historyDetail');
+        if (!detail) return;
+
+        var ds      = state.historyDate;
+        if (!ds) { detail.innerHTML = ''; return; }
+
+        var childId = isKid() ? state.activeChildId : state.weeklyChildId;
+        var child   = getChild(childId);
+        if (!child) { detail.innerHTML = ''; return; }
+
+        var dow   = new Date(ds + 'T00:00:00').getDay();
+        var tasks = getTasksForDay(child.id, dow);
+
+        var html = '<div class="history-detail-card" style="--card-color:' + child.color + ';border-color:' + child.color + '">';
+        html += '<h4 class="history-detail-date">' + child.emoji + ' ' + esc(child.name) + ' — ' + formatDate(ds) + '</h4>';
+
+        if (tasks.length === 0) {
+            html += '<p class="child-empty">이 날의 학습 항목이 없어요</p>';
+        } else {
+            var doneCnt = 0;
+            tasks.forEach(function (t) {
+                var log    = getLog(t.id, ds);
+                var isDone = !!(log && log.isDone);
+                if (isDone) doneCnt++;
+                html += '<div class="history-task-row' + (isDone ? ' is-done' : '') + '">'
+                    + '<span class="history-task-icon">' + (isDone ? '✅' : '⬜') + '</span>'
+                    + '<span class="history-task-title">' + esc(t.title) + '</span>'
+                    + (isDone && log && log.doneAt
+                        ? '<span class="history-task-time">'
+                          + new Date(log.doneAt).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' })
+                          + '</span>'
+                        : '')
+                    + '</div>';
+            });
+            html += '<p class="history-summary" style="color:' + child.color + '">'
+                + doneCnt + ' / ' + tasks.length + ' 완료</p>';
+        }
+        html += '</div>';
+        detail.innerHTML = html;
     }
 
     /* ===================================================
@@ -638,7 +727,7 @@
             var total        = childRewards.reduce(function (s, r) { return s + (r.points || 0); }, 0);
             var recent       = childRewards.slice().reverse().slice(0, 5);
             var mod10        = total % 10;
-            var filled       = mod10 === 0 && total > 0 ? 10 : mod10;
+            var filled       = (mod10 === 0 && total > 0) ? 10 : mod10;
 
             var stickerHtml = '';
             for (var i = 0; i < 10; i++) {
@@ -686,52 +775,45 @@
        =================================================== */
     function renderSettings() {
         if (!isAdmin()) return;
+        renderChildSettings();
+        renderTaskSettings();
+    }
+
+    function renderChildSettings() {
         var container = document.getElementById('childrenSettings');
         if (!container) return;
-
         var html = '';
         state.children.forEach(function (child) {
             html += '<div class="settings-child-row" data-cid="' + child.id + '">'
-                + '<div class="emoji-wrap">'
-                + '<span class="settings-label">이모지</span>'
-                + '<input type="text" class="emoji-input" data-field="emoji" value="' + esc(child.emoji) + '" maxlength="2" placeholder="🦁">'
-                + '</div>'
-                + '<div class="name-wrap">'
-                + '<span class="settings-label">이름</span>'
-                + '<input type="text" class="settings-input" data-field="name" value="' + esc(child.name) + '" maxlength="10" placeholder="이름">'
-                + '</div>'
-                + '<div class="color-wrap">'
-                + '<span class="settings-label">색상</span>'
-                + '<input type="color" class="color-input" data-field="color" value="' + child.color + '">'
-                + '</div>'
+                + '<div class="emoji-wrap"><span class="settings-label">이모지</span>'
+                + '<input type="text" class="emoji-input" data-field="emoji" value="' + esc(child.emoji) + '" maxlength="2" placeholder="🦁"></div>'
+                + '<div class="name-wrap"><span class="settings-label">이름</span>'
+                + '<input type="text" class="settings-input" data-field="name" value="' + esc(child.name) + '" maxlength="10" placeholder="이름"></div>'
+                + '<div class="color-wrap"><span class="settings-label">색상</span>'
+                + '<input type="color" class="color-input" data-field="color" value="' + child.color + '"></div>'
                 + '<button class="btn-save-child" data-cid="' + child.id + '">저장</button>'
                 + '</div>';
         });
-
         container.innerHTML = html;
 
         container.querySelectorAll('.btn-save-child').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                var cid  = btn.dataset.cid;
-                var row  = container.querySelector('[data-cid="' + cid + '"]');
+                var cid   = btn.dataset.cid;
+                var row   = container.querySelector('[data-cid="' + cid + '"]');
                 if (!row) return;
-
                 var emoji = (row.querySelector('[data-field="emoji"]').value.trim() || '😊').slice(0, 2);
-                var name  = row.querySelector('[data-field="name"]').value.trim()  || '아이';
+                var name  = row.querySelector('[data-field="name"]').value.trim() || '아이';
                 var color = row.querySelector('[data-field="color"]').value;
-
-                /* hex → rgba */
-                var r = parseInt(color.slice(1, 3), 16);
-                var g = parseInt(color.slice(3, 5), 16);
-                var b = parseInt(color.slice(5, 7), 16);
-                var bg = 'rgba(' + r + ',' + g + ',' + b + ',0.10)';
-
+                var r     = parseInt(color.slice(1, 3), 16);
+                var g     = parseInt(color.slice(3, 5), 16);
+                var b     = parseInt(color.slice(5, 7), 16);
+                var bg    = 'rgba(' + r + ',' + g + ',' + b + ',0.10)';
                 var child = getChild(cid);
                 if (child) {
-                    child.emoji    = emoji;
-                    child.name     = name;
-                    child.color    = color;
-                    child.colorBg  = bg;
+                    child.emoji   = emoji;
+                    child.name    = name;
+                    child.color   = color;
+                    child.colorBg = bg;
                     save(STORAGE.CHILDREN, state.children);
                     showToast(name + ' 프로필을 저장했어요!');
                 }
@@ -739,132 +821,84 @@
         });
     }
 
-    /* ===================================================
-       할일 토글
-       =================================================== */
-    function toggleTodo(id) {
-        var todo = null;
-        for (var i = 0; i < state.todos.length; i++) {
-            if (state.todos[i].id === id) { todo = state.todos[i]; break; }
-        }
-        if (!todo) return;
-
-        var wasDone = todo.isDone;
-        todo.isDone = !todo.isDone;
-        todo.doneAt = todo.isDone ? new Date().toISOString() : null;
-        save(STORAGE.TODOS, state.todos);
-
-        /* 완료 시 스티커 자동 지급 */
-        if (!wasDone && todo.isDone && todo.points) {
-            var reward = {
-                id:        genId(),
-                childId:   todo.childId,
-                points:    todo.points,
-                note:      '할일 완료: ' + todo.title,
-                date:      todayStr(),
-                createdAt: new Date().toISOString(),
-            };
-            state.rewards.push(reward);
-            save(STORAGE.REWARDS, state.rewards);
-            var child = getChild(todo.childId);
-            if (child) showToast(child.emoji + ' ' + child.name + '에게 +' + todo.points + '⭐ 지급!');
-        }
-
-        renderPanel(state.panel);
-    }
-
-    function deleteSchedule(id) {
-        if (!mustAdmin('일정 삭제')) return;
-        state.schedules = state.schedules.filter(function (s) { return s.id !== id; });
-        save(STORAGE.SCHEDULES, state.schedules);
-        renderSchedule();
-        showToast('일정을 삭제했어요');
-    }
-
-    function deleteTodo(id) {
-        if (!mustAdmin('할일 삭제')) return;
-        state.todos = state.todos.filter(function (t) { return t.id !== id; });
-        save(STORAGE.TODOS, state.todos);
-        renderTodo();
-        showToast('할일을 삭제했어요');
-    }
-
-    /* ===================================================
-       모달 열기 헬퍼
-       =================================================== */
-    function buildChildSelector(containerId, defaultChild) {
-        var container = document.getElementById(containerId);
+    function renderTaskSettings() {
+        var container = document.getElementById('taskSettings');
         if (!container) return;
-
         var html = '';
-        state.children.forEach(function (c) {
-            var sel = (!defaultChild && state.children.indexOf(c) === 0) || defaultChild === c.id;
-            html += '<button type="button" class="child-select-btn' + (sel ? ' is-selected' : '') + '"'
-                + ' data-child="' + c.id + '"'
-                + ' style="--btn-color:' + c.color + ';--btn-bg:' + c.colorBg + '">'
-                + c.emoji + ' ' + esc(c.name) + '</button>';
+        state.children.forEach(function (child) {
+            var tasks = state.tasks
+                .filter(function (t) { return t.childId === child.id; })
+                .sort(function (a, b) { return (a.order || 0) - (b.order || 0); });
+
+            html += '<div class="task-settings-section">'
+                + '<div class="task-settings-header">'
+                + '<h4 style="color:' + child.color + ';margin:0">' + child.emoji + ' ' + esc(child.name) + '</h4>'
+                + '<button class="btn-primary btn-sm btn-add-task" data-cid="' + child.id + '">+ 항목 추가</button>'
+                + '</div>';
+
+            if (tasks.length === 0) {
+                html += '<p class="child-empty">아직 학습 항목이 없어요</p>';
+            } else {
+                tasks.forEach(function (t) {
+                    var dayLabel = (!t.days || t.days.length === 0 || t.days.length === 7)
+                        ? '매일'
+                        : t.days.map(function (d) { return DAY_NAMES[d]; }).join('·');
+                    html += '<div class="task-settings-row">'
+                        + '<div class="task-settings-info">'
+                        + '<span class="task-settings-title">' + esc(t.title) + '</span>'
+                        + '<span class="task-settings-days">' + dayLabel + '</span>'
+                        + '</div>'
+                        + '<button class="btn-icon btn-delete-task" data-tid="' + t.id + '" title="삭제">🗑</button>'
+                        + '</div>';
+                });
+            }
+            html += '</div>';
         });
         container.innerHTML = html;
 
-        container.querySelectorAll('.child-select-btn').forEach(function (btn) {
+        container.querySelectorAll('.btn-add-task').forEach(function (btn) {
+            btn.addEventListener('click', function () { openTaskModal(btn.dataset.cid); });
+        });
+
+        container.querySelectorAll('.btn-delete-task').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                container.querySelectorAll('.child-select-btn').forEach(function (b) { b.classList.remove('is-selected'); });
-                btn.classList.add('is-selected');
+                if (confirm('이 학습 항목을 삭제할까요?')) deleteTask(btn.dataset.tid);
             });
         });
     }
 
-    function openScheduleModal(scheduleId, defaultDate) {
-        if (!mustAdmin('일정 추가')) return;
-        buildChildSelector('scheduleChildSelector', null);
-
-        var di = document.getElementById('scheduleDate');
-        var ti = document.getElementById('scheduleTitle');
-        var tm = document.getElementById('scheduleTime');
-        var rp = document.getElementById('scheduleRepeat');
-
-        if (di) di.value = defaultDate || todayStr();
-        if (ti) ti.value = '';
-        if (tm) tm.value = '';
-        if (rp) { rp.checked = false; document.getElementById('repeatDaysGroup').style.display = 'none'; }
-
-        /* 요일 버튼 초기화 */
-        document.querySelectorAll('.day-btn').forEach(function (b) { b.classList.remove('is-selected'); });
-
-        openModal('modalSchedule');
-        if (ti) setTimeout(function () { ti.focus(); }, 100);
+    function openTaskModal(childId) {
+        var child   = getChild(childId);
+        var titleEl = document.querySelector('#modalTask .modal-head h3');
+        if (titleEl && child) titleEl.textContent = child.emoji + ' ' + child.name + ' — 학습 항목 추가';
+        document.getElementById('taskChildId').value = childId;
+        document.getElementById('taskTitle').value   = '';
+        document.querySelectorAll('.task-day-btn').forEach(function (b) { b.classList.add('is-selected'); });
+        openModal('modalTask');
     }
 
-    function openTodoModal(defaultChild) {
-        if (!mustAdmin('할일 추가')) return;
-        buildChildSelector('todoChildSelector', defaultChild || null);
-
-        var ti = document.getElementById('todoTitle');
-        var di = document.getElementById('todoDate');
-        var pi = document.getElementById('todoPoints');
-
-        if (ti) ti.value = '';
-        if (di) di.value = todayStr();
-        if (pi) pi.value = '1';
-
-        openModal('modalTodo');
-        if (ti) setTimeout(function () { ti.focus(); }, 100);
+    function deleteTask(id) {
+        state.tasks = state.tasks.filter(function (t) { return t.id !== id; });
+        save(STORAGE.TASKS, state.tasks);
+        renderTaskSettings();
+        showToast('항목을 삭제했어요');
     }
 
+    /* ===================================================
+       스티커 모달
+       =================================================== */
     function openRewardModal(childId) {
         if (!mustAdmin('스티커 주기')) return;
+        if (!childId && state.children.length > 0) childId = state.children[0].id;
         document.getElementById('rewardChildId').value = childId;
         document.getElementById('rewardNote').value    = '';
         document.getElementById('rewardPoints').value  = '1';
-
         document.querySelectorAll('.point-btn').forEach(function (b) {
             b.classList.toggle('is-active', b.dataset.points === '1');
         });
-
         var child = getChild(childId);
         var title = document.querySelector('#modalReward .modal-head h3');
         if (title && child) title.textContent = child.emoji + ' ' + child.name + ' 스티커 주기';
-
         openModal('modalReward');
     }
 
@@ -872,7 +906,6 @@
        이벤트 바인딩
        =================================================== */
     function bindEvents() {
-
         /* 계정 바꾸기 */
         document.getElementById('btnSwitchProfile')?.addEventListener('click', function () {
             clearProfile();
@@ -882,25 +915,24 @@
             showGate();
         });
 
-        /* 게이트: 관리자 모드 버튼 */
+        /* 게이트: 관리자 버튼 */
         document.getElementById('btnOpenAdminPin')?.addEventListener('click', function () {
             var err = document.getElementById('adminPinError');
             if (err) err.textContent = '';
-            var input = document.getElementById('adminPinInput');
-            if (input) input.value = '';
+            var inp = document.getElementById('adminPinInput');
+            if (inp) inp.value = '';
             openModal('modalAdminPin');
-            if (input) setTimeout(function () { input.focus(); }, 80);
         });
 
         /* 관리자 PIN 제출 */
         document.getElementById('formAdminPin')?.addEventListener('submit', function (e) {
             e.preventDefault();
-            var input = document.getElementById('adminPinInput');
+            var inp = document.getElementById('adminPinInput');
             var err = document.getElementById('adminPinError');
-            var v = input ? String(input.value || '').trim() : '';
+            var v   = inp ? String(inp.value || '').trim() : '';
             if (v !== ADMIN_PIN) {
                 if (err) err.textContent = 'PIN이 올바르지 않아요.';
-                if (input) input.focus();
+                if (inp) inp.focus();
                 return;
             }
             if (err) err.textContent = '';
@@ -913,134 +945,83 @@
             btn.addEventListener('click', function () { switchPanel(btn.dataset.panel); });
         });
 
-        /* 모달 닫기 */
+        /* 모달 닫기 버튼 */
         document.querySelectorAll('[data-close-modal]').forEach(function (btn) {
             btn.addEventListener('click', function () { closeModal(btn.dataset.closeModal); });
         });
 
         /* 모달 오버레이 클릭 */
         document.querySelectorAll('.modal-overlay').forEach(function (ov) {
-            ov.addEventListener('click', function (e) {
-                if (e.target === ov) ov.hidden = true;
-            });
+            ov.addEventListener('click', function (e) { if (e.target === ov) ov.hidden = true; });
         });
 
         /* ESC 키 */
         document.addEventListener('keydown', function (e) {
             if (e.key === 'Escape') {
-                document.querySelectorAll('.modal-overlay:not([hidden])').forEach(function (ov) {
-                    ov.hidden = true;
-                });
+                document.querySelectorAll('.modal-overlay:not([hidden])').forEach(function (ov) { ov.hidden = true; });
             }
         });
 
-        /* 일정 추가 버튼들 */
-        document.getElementById('btnAddSchedule')?.addEventListener('click', function () { openScheduleModal(); });
-        document.getElementById('btnAddScheduleToday')?.addEventListener('click', function () { openScheduleModal(); });
+        /* 주간 이전/다음 */
+        document.getElementById('btnPrevWeek')?.addEventListener('click', function () { state.weekOffset--; renderWeekly(); });
+        document.getElementById('btnNextWeek')?.addEventListener('click', function () { state.weekOffset++; renderWeekly(); });
 
-        /* 할일 추가 버튼들 */
-        document.getElementById('btnAddTodo')?.addEventListener('click', function () { openTodoModal(); });
-        document.getElementById('btnAddTodoToday')?.addEventListener('click', function () { openTodoModal(); });
-
-        /* 주간 이동 */
-        document.getElementById('btnPrevWeek')?.addEventListener('click', function () {
-            state.weekOffset--;
-            renderSchedule();
-        });
-        document.getElementById('btnNextWeek')?.addEventListener('click', function () {
-            state.weekOffset++;
-            renderSchedule();
-        });
-
-        /* 일정 폼 제출 */
-        document.getElementById('formSchedule')?.addEventListener('submit', function (e) {
+        /* 학습 항목 폼 제출 */
+        document.getElementById('formTask')?.addEventListener('submit', function (e) {
             e.preventDefault();
-            if (!mustAdmin('일정 추가')) return;
+            if (!mustAdmin('학습 항목 추가')) return;
+            var childId = document.getElementById('taskChildId').value;
+            var title   = document.getElementById('taskTitle').value.trim();
+            if (!title) { showToast('항목 이름을 입력해주세요'); return; }
 
-            var childBtn = document.querySelector('#scheduleChildSelector .child-select-btn.is-selected');
-            if (!childBtn) { showToast('아이를 선택해주세요'); return; }
+            var days = [];
+            document.querySelectorAll('.task-day-btn.is-selected').forEach(function (b) {
+                days.push(parseInt(b.dataset.day, 10));
+            });
 
-            var title = document.getElementById('scheduleTitle').value.trim();
-            if (!title) { showToast('일정 이름을 입력해주세요'); return; }
+            var maxOrder = state.tasks
+                .filter(function (t) { return t.childId === childId; })
+                .reduce(function (m, t) { return Math.max(m, t.order || 0); }, -1);
 
-            var date     = document.getElementById('scheduleDate').value;
-            var time     = document.getElementById('scheduleTime').value;
-            var category = document.getElementById('scheduleCategory').value;
-            var isRepeat = document.getElementById('scheduleRepeat').checked;
-
-            var repeatDays = [];
-            if (isRepeat) {
-                document.querySelectorAll('.day-btn.is-selected').forEach(function (b) {
-                    repeatDays.push(parseInt(b.dataset.day, 10));
-                });
-                if (repeatDays.length === 0) { showToast('반복 요일을 선택해주세요'); return; }
-            }
-
-            state.schedules.push({
-                id: genId(), childId: childBtn.dataset.child,
-                title: title, date: date, time: time, category: category,
-                isRepeat: isRepeat, repeatDays: repeatDays,
+            state.tasks.push({
+                id:        genId(),
+                childId:   childId,
+                title:     title,
+                days:      days.length === 7 ? [] : days,
+                order:     maxOrder + 1,
                 createdAt: new Date().toISOString(),
             });
-            save(STORAGE.SCHEDULES, state.schedules);
-            closeModal('modalSchedule');
-            showToast('일정을 추가했어요! 📅');
-            renderPanel(state.panel);
+            save(STORAGE.TASKS, state.tasks);
+            closeModal('modalTask');
+            showToast('학습 항목을 추가했어요! 📚');
+            renderTaskSettings();
         });
 
-        /* 할일 폼 제출 */
-        document.getElementById('formTodo')?.addEventListener('submit', function (e) {
-            e.preventDefault();
-            if (!mustAdmin('할일 추가')) return;
-
-            var childBtn = document.querySelector('#todoChildSelector .child-select-btn.is-selected');
-            if (!childBtn) { showToast('아이를 선택해주세요'); return; }
-
-            var title = document.getElementById('todoTitle').value.trim();
-            if (!title) { showToast('할일 내용을 입력해주세요'); return; }
-
-            state.todos.push({
-                id: genId(), childId: childBtn.dataset.child,
-                title: title, date: document.getElementById('todoDate').value,
-                points: parseInt(document.getElementById('todoPoints').value, 10) || 1,
-                isDone: false, doneAt: null, createdAt: new Date().toISOString(),
-            });
-            save(STORAGE.TODOS, state.todos);
-            closeModal('modalTodo');
-            showToast('할일을 추가했어요! ✅');
-            renderPanel(state.panel);
+        /* task-day-btn 토글 */
+        document.querySelectorAll('.task-day-btn').forEach(function (btn) {
+            btn.addEventListener('click', function () { btn.classList.toggle('is-selected'); });
         });
 
         /* 스티커 폼 제출 */
         document.getElementById('formReward')?.addEventListener('submit', function (e) {
             e.preventDefault();
             if (!mustAdmin('스티커 주기')) return;
-
             var childId = document.getElementById('rewardChildId').value;
             var note    = document.getElementById('rewardNote').value.trim();
             var points  = parseInt(document.getElementById('rewardPoints').value, 10) || 1;
-
             state.rewards.push({
-                id: genId(), childId: childId,
-                points: points, note: note || '스티커 획득!',
-                date: todayStr(), createdAt: new Date().toISOString(),
+                id:        genId(),
+                childId:   childId,
+                points:    points,
+                note:      note || '스티커 획득!',
+                date:      todayStr(),
+                createdAt: new Date().toISOString(),
             });
             save(STORAGE.REWARDS, state.rewards);
             closeModal('modalReward');
-
             var child = getChild(childId);
             showToast((child ? child.emoji + ' ' + child.name : '아이') + '에게 +' + points + '⭐ 주었어요!');
             renderPanel(state.panel);
-        });
-
-        /* 반복 체크박스 */
-        document.getElementById('scheduleRepeat')?.addEventListener('change', function (e) {
-            document.getElementById('repeatDaysGroup').style.display = e.target.checked ? 'block' : 'none';
-        });
-
-        /* 요일 버튼 토글 */
-        document.querySelectorAll('.day-btn').forEach(function (btn) {
-            btn.addEventListener('click', function () { btn.classList.toggle('is-selected'); });
         });
 
         /* 포인트 선택 */
@@ -1056,12 +1037,10 @@
         document.getElementById('btnResetAll')?.addEventListener('click', function () {
             if (!mustAdmin('데이터 초기화')) return;
             if (!confirm('정말로 모든 데이터를 초기화할까요? 이 작업은 되돌릴 수 없습니다.')) return;
-            [STORAGE.SCHEDULES, STORAGE.TODOS, STORAGE.REWARDS].forEach(function (k) {
-                localStorage.removeItem(k);
-            });
-            state.schedules = [];
-            state.todos     = [];
-            state.rewards   = [];
+            [STORAGE.TASKS, STORAGE.LOGS, STORAGE.REWARDS].forEach(function (k) { localStorage.removeItem(k); });
+            state.tasks = [];
+            state.logs  = [];
+            state.rewards = [];
             showToast('데이터를 초기화했어요');
             renderPanel(state.panel);
         });
@@ -1073,10 +1052,10 @@
     function esc(str) {
         if (!str) return '';
         return String(str)
-            .replace(/&/g, '&amp;')
-            .replace(/</g, '&lt;')
-            .replace(/>/g, '&gt;')
-            .replace(/"/g, '&quot;');
+            .replace(/&/g,  '&amp;')
+            .replace(/</g,  '&lt;')
+            .replace(/>/g,  '&gt;')
+            .replace(/"/g,  '&quot;');
     }
 
     /* ===================================================
@@ -1085,9 +1064,11 @@
     function init() {
         loadData();
 
-        /* 사이드바 날짜 */
         var now = new Date();
-        var sd  = document.getElementById('sidebarDate');
+        state.historyMonth = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+        state.historyDate  = todayStr();
+
+        var sd = document.getElementById('sidebarDate');
         if (sd) {
             sd.textContent = now.getFullYear() + '.'
                 + String(now.getMonth() + 1).padStart(2, '0') + '.'
@@ -1099,6 +1080,7 @@
         var p = readProfile();
         if (p && p.mode === 'admin') {
             state.mode = 'admin';
+            state.weeklyChildId = state.children.length > 0 ? state.children[0].id : '';
             applyModeUI();
             hideGate();
             switchPanel('today');
@@ -1107,15 +1089,13 @@
         if (p && p.mode === 'kid' && p.childId) {
             state.mode = 'kid';
             state.activeChildId = p.childId;
-            state.scheduleFilter = p.childId;
-            state.todoFilter = p.childId;
+            state.weeklyChildId = p.childId;
             applyModeUI();
             hideGate();
             switchPanel('today');
             return;
         }
 
-        /* 최초 진입: 게이트 표시 */
         state.mode = 'none';
         applyModeUI();
         showGate();
