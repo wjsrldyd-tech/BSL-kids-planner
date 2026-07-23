@@ -120,6 +120,19 @@
         return Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     }
 
+    /* 학습 항목 제목 → 카드 아이콘 */
+    function taskEmoji(title) {
+        var t = String(title || '');
+        if (/국어|한글|독서|책/.test(t)) return '📖';
+        if (/영어|잉글|listening|듣기/.test(t)) return '🎧';
+        if (/강의|수업|영상/.test(t)) return '🎬';
+        if (/수학|산수|연산/.test(t)) return '🧮';
+        if (/과학|실험/.test(t)) return '🔬';
+        if (/쓰기|일기|작문/.test(t)) return '✏️';
+        if (/암기|단어|외우/.test(t)) return '📝';
+        return '📚';
+    }
+
     /* ===================================================
        데이터 헬퍼
        =================================================== */
@@ -332,40 +345,35 @@
 
             html += '<div class="today-kid-view">';
 
-            /* 진행 바 */
-            html += '<div class="today-progress-wrap">'
-                + '<div class="today-progress-label">'
-                + '<span>' + doneCnt + ' / ' + tasks.length + ' 완료</span>'
-                + '<span>' + pct + '%</span>'
-                + '</div>'
-                + '<div class="today-progress-bar">'
-                + '<div class="today-progress-fill" style="width:' + pct + '%;background:' + child.color + '"></div>'
-                + '</div>'
-                + '</div>';
-
             if (tasks.length === 0) {
                 html += '<div class="empty-state">'
                     + '<span class="empty-icon">📚</span>'
                     + '<p class="empty-title">오늘 학습 항목이 없어요</p>'
-                    + '<p class="empty-hint">관리자에게 학습 항목 추가를 요청해요</p>'
                     + '</div>';
             } else {
-                html += '<div class="task-list">';
+                /* 얇은 진행 바 */
+                html += '<div class="today-progress-wrap">'
+                    + '<div class="today-progress-label">'
+                    + '<span>' + doneCnt + ' / ' + tasks.length + '</span>'
+                    + '</div>'
+                    + '<div class="today-progress-bar">'
+                    + '<div class="today-progress-fill" style="width:' + pct + '%;background:' + child.color + '"></div>'
+                    + '</div>'
+                    + '</div>';
+
+                html += '<div class="task-card-grid">';
                 tasks.forEach(function (t) {
                     var log    = getLog(t.id, today);
                     var isDone = !!(log && log.isDone);
-                    html += '<button class="task-toggle-btn' + (isDone ? ' is-done' : '') + '"'
+                    html += '<button type="button" class="task-card' + (isDone ? ' is-done' : '') + '"'
                         + ' data-task="' + t.id + '"'
                         + ' style="--task-color:' + child.color + ';--task-bg:' + child.colorBg + '">'
-                        + '<span class="task-toggle-icon">' + (isDone ? '✅' : '⬜') + '</span>'
-                        + '<span class="task-toggle-label">' + esc(t.title) + '</span>'
+                        + '<span class="task-card-check" aria-hidden="true">' + (isDone ? '✓' : '') + '</span>'
+                        + '<span class="task-card-emoji" aria-hidden="true">' + taskEmoji(t.title) + '</span>'
+                        + '<span class="task-card-label">' + esc(t.title) + '</span>'
                         + '</button>';
                 });
                 html += '</div>';
-            }
-
-            if (tasks.length > 0 && doneCnt === tasks.length) {
-                html += '<div class="today-all-done">🎉 오늘 학습 완료! 정말 대단해요!</div>';
             }
 
             html += '</div>';
@@ -416,8 +424,8 @@
 
         wrap.innerHTML = html;
 
-        /* 토글 버튼 이벤트 */
-        wrap.querySelectorAll('.task-toggle-btn').forEach(function (btn) {
+        /* 토글 카드 이벤트 */
+        wrap.querySelectorAll('.task-card, .task-toggle-btn').forEach(function (btn) {
             btn.addEventListener('click', function () { toggleLog(btn.dataset.task, today); });
         });
 
