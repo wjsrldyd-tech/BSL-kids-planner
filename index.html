@@ -146,10 +146,6 @@
                 <span class="nav-icon">🏠</span>
                 <span class="nav-label">오늘</span>
             </button>
-            <button class="nav-btn" data-panel="weekly" aria-selected="false">
-                <span class="nav-icon">📊</span>
-                <span class="nav-label">주간</span>
-            </button>
             <button class="nav-btn" data-panel="history" aria-selected="false">
                 <span class="nav-icon">📅</span>
                 <span class="nav-label">기록</span>
@@ -190,24 +186,6 @@
                 <div id="todayContent">
                     <!-- JS가 렌더링 -->
                 </div>
-            </div>
-        </section>
-
-        <!-- 주간 패널 -->
-        <section class="panel" data-panel="weekly" id="panel-weekly" role="tabpanel">
-            <div class="panel-header">
-                <div>
-                    <h2 class="panel-title">주간 학습 📊</h2>
-                </div>
-                <div class="panel-actions">
-                    <button class="btn-icon" id="btnPrevWeek" title="이전 주">‹</button>
-                    <span class="week-label" id="weekLabel"></span>
-                    <button class="btn-icon" id="btnNextWeek" title="다음 주">›</button>
-                </div>
-            </div>
-            <div class="filter-bar" id="weeklyFilterBar"></div>
-            <div class="week-grid" id="weeklyGrid">
-                <!-- JS가 렌더링 -->
             </div>
         </section>
 

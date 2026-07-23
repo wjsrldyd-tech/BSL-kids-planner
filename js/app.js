@@ -33,10 +33,9 @@
         tasks:          [],
         logs:           [],
         rewards:        [],
-        weekOffset:     0,
         historyMonth:   null,
         historyDate:    null,
-        weeklyChildId:  '',
+        historyChildId: '',
         mode:           'none',
         activeChildId:  '',
     };
@@ -100,20 +99,6 @@
         if (!ds) return '';
         var d = new Date(ds + 'T00:00:00');
         return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + DAY_NAMES[d.getDay()] + ')';
-    }
-
-    function getWeekDays(offset) {
-        var now = new Date();
-        var dow = now.getDay();
-        var sun = new Date(now);
-        sun.setDate(now.getDate() - dow + (offset || 0) * 7);
-        var days = [];
-        for (var i = 0; i < 7; i++) {
-            var d = new Date(sun);
-            d.setDate(sun.getDate() + i);
-            days.push(d.toISOString().slice(0, 10));
-        }
-        return days;
     }
 
     function genId() {
@@ -238,7 +223,7 @@
         if (!c) return;
         state.mode = 'kid';
         state.activeChildId = childId;
-        state.weeklyChildId = childId;
+        state.historyChildId = childId;
         writeProfile({ mode: 'kid', childId: childId });
         hideGate();
         applyModeUI();
@@ -248,7 +233,7 @@
     function selectAdmin() {
         state.mode = 'admin';
         state.activeChildId = '';
-        state.weeklyChildId = state.children.length > 0 ? state.children[0].id : '';
+        state.historyChildId = state.children.length > 0 ? state.children[0].id : '';
         writeProfile({ mode: 'admin' });
         hideGate();
         applyModeUI();
@@ -295,7 +280,6 @@
     function renderPanel(name) {
         switch (name) {
             case 'today':    renderToday();    break;
-            case 'weekly':   renderWeekly();   break;
             case 'history':  renderHistory();  break;
             case 'reward':   renderReward();   break;
             case 'settings': renderSettings(); break;
@@ -472,96 +456,6 @@
     }
 
     /* ===================================================
-       주간 패널 — 7일 이행 보드
-       =================================================== */
-    function renderWeekly() {
-        var days = getWeekDays(state.weekOffset);
-        var s    = new Date(days[0] + 'T00:00:00');
-        var e    = new Date(days[6] + 'T00:00:00');
-        var wl   = document.getElementById('weekLabel');
-        if (wl) wl.textContent = (s.getMonth() + 1) + '.' + s.getDate() + ' ~ ' + (e.getMonth() + 1) + '.' + e.getDate();
-
-        renderWeeklyFilterBar();
-
-        var childId = isKid() ? state.activeChildId : state.weeklyChildId;
-        var child   = getChild(childId);
-        var grid    = document.getElementById('weeklyGrid');
-        if (!grid) return;
-
-        var today = todayStr();
-        var html  = '';
-
-        days.forEach(function (ds) {
-            var d        = new Date(ds + 'T00:00:00');
-            var dow      = d.getDay();
-            var isToday  = ds === today;
-            var isFuture = ds > today;
-            var tasks    = child ? getTasksForDay(child.id, dow) : [];
-            var doneCnt  = tasks.filter(function (t) {
-                var log = getLog(t.id, ds);
-                return log && log.isDone;
-            }).length;
-
-            var cls = 'week-day'
-                + (isToday  ? ' is-today'    : '')
-                + (dow === 0 ? ' is-sunday'   : '')
-                + (dow === 6 ? ' is-saturday' : '');
-
-            html += '<div class="' + cls + '">'
-                + '<div class="day-header">'
-                + '<span class="day-name">' + DAY_NAMES[dow] + '</span>'
-                + '<span class="day-num' + (isToday ? ' is-today-badge' : '') + '">' + d.getDate() + '</span>'
-                + '</div>'
-                + '<div class="day-events">';
-
-            if (!child || tasks.length === 0) {
-                html += '<p class="weekly-no-task">-</p>';
-            } else if (isFuture) {
-                html += '<p class="weekly-future">' + tasks.length + '개 예정</p>';
-            } else {
-                var color = child.color;
-                var isAll = doneCnt === tasks.length;
-                html += '<p class="weekly-fraction' + (isAll ? ' is-complete' : '') + '" style="color:' + color + '">'
-                    + doneCnt + '<span>/' + tasks.length + '</span></p>';
-                tasks.forEach(function (t) {
-                    var log    = getLog(t.id, ds);
-                    var isDone = !!(log && log.isDone);
-                    html += '<div class="weekly-task-row' + (isDone ? ' is-done' : '') + '">'
-                        + '<span class="weekly-dot" style="background:' + (isDone ? color : '#d1d5db') + '"></span>'
-                        + '<span class="weekly-task-name">' + esc(t.title) + '</span>'
-                        + '</div>';
-                });
-            }
-
-            html += '</div></div>';
-        });
-
-        grid.innerHTML = html;
-    }
-
-    function renderWeeklyFilterBar() {
-        var bar = document.getElementById('weeklyFilterBar');
-        if (!bar) return;
-        if (isKid()) { bar.innerHTML = ''; return; }
-
-        var html = '';
-        state.children.forEach(function (c) {
-            var active = state.weeklyChildId === c.id;
-            var style  = active ? 'background:' + c.colorBg + ';border-color:' + c.color + ';color:' + c.color : '';
-            html += '<button class="filter-btn' + (active ? ' is-active' : '') + '" data-wcid="' + c.id + '" style="' + style + '">'
-                + c.emoji + ' ' + esc(c.name) + '</button>';
-        });
-        bar.innerHTML = html;
-
-        bar.querySelectorAll('[data-wcid]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                state.weeklyChildId = btn.dataset.wcid;
-                renderWeekly();
-            });
-        });
-    }
-
-    /* ===================================================
        기록 패널 — 달력 + 일별 상세
        =================================================== */
     function renderHistory() {
@@ -583,7 +477,7 @@
 
         var html = '';
         state.children.forEach(function (c) {
-            var active = state.weeklyChildId === c.id;
+            var active = state.historyChildId === c.id;
             var style  = active ? 'background:' + c.colorBg + ';border-color:' + c.color + ';color:' + c.color : '';
             html += '<button class="filter-btn' + (active ? ' is-active' : '') + '" data-hcid="' + c.id + '" style="' + style + '">'
                 + c.emoji + ' ' + esc(c.name) + '</button>';
@@ -592,7 +486,7 @@
 
         bar.querySelectorAll('[data-hcid]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                state.weeklyChildId = btn.dataset.hcid;
+                state.historyChildId = btn.dataset.hcid;
                 renderHistory();
             });
         });
@@ -606,7 +500,7 @@
         var year         = parseInt(parts[0], 10);
         var month        = parseInt(parts[1], 10) - 1;
         var today        = todayStr();
-        var childId      = isKid() ? state.activeChildId : state.weeklyChildId;
+        var childId      = isKid() ? state.activeChildId : state.historyChildId;
         var child        = getChild(childId);
         var firstDow     = new Date(year, month, 1).getDay();
         var daysInMonth  = new Date(year, month + 1, 0).getDate();
@@ -686,7 +580,7 @@
         var ds      = state.historyDate;
         if (!ds) { detail.innerHTML = ''; return; }
 
-        var childId = isKid() ? state.activeChildId : state.weeklyChildId;
+        var childId = isKid() ? state.activeChildId : state.historyChildId;
         var child   = getChild(childId);
         if (!child) { detail.innerHTML = ''; return; }
 
@@ -970,10 +864,6 @@
             }
         });
 
-        /* 주간 이전/다음 */
-        document.getElementById('btnPrevWeek')?.addEventListener('click', function () { state.weekOffset--; renderWeekly(); });
-        document.getElementById('btnNextWeek')?.addEventListener('click', function () { state.weekOffset++; renderWeekly(); });
-
         /* 학습 항목 폼 제출 */
         document.getElementById('formTask')?.addEventListener('submit', function (e) {
             e.preventDefault();
@@ -1088,7 +978,7 @@
         var p = readProfile();
         if (p && p.mode === 'admin') {
             state.mode = 'admin';
-            state.weeklyChildId = state.children.length > 0 ? state.children[0].id : '';
+            state.historyChildId = state.children.length > 0 ? state.children[0].id : '';
             applyModeUI();
             hideGate();
             switchPanel('today');
@@ -1097,7 +987,7 @@
         if (p && p.mode === 'kid' && p.childId) {
             state.mode = 'kid';
             state.activeChildId = p.childId;
-            state.weeklyChildId = p.childId;
+            state.historyChildId = p.childId;
             applyModeUI();
             hideGate();
             switchPanel('today');

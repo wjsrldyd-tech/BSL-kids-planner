@@ -298,6 +298,10 @@ input, select, textarea {
     flex-wrap: wrap;
 }
 
+.filter-bar:empty {
+    display: none;
+}
+
 .filter-btn {
     height: 36px;
     padding: 0 16px;
