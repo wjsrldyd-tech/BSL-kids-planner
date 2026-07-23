@@ -122,13 +122,13 @@
 
     function getWeekDays(offset) {
         var now = new Date();
-        var dow = now.getDay(); /* 0=Sun */
-        var mon = new Date(now);
-        mon.setDate(now.getDate() - dow + 1 + (offset || 0) * 7);
+        var dow = now.getDay(); /* 0=Sun → 일~토 */
+        var sun = new Date(now);
+        sun.setDate(now.getDate() - dow + (offset || 0) * 7);
         var days = [];
         for (var i = 0; i < 7; i++) {
-            var d = new Date(mon);
-            d.setDate(mon.getDate() + i);
+            var d = new Date(sun);
+            d.setDate(sun.getDate() + i);
             days.push(d.toISOString().slice(0, 10));
         }
         return days;

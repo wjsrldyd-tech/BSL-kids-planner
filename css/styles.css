@@ -380,6 +380,11 @@ input, select, textarea {
     animation: fadeIn 0.15s ease;
 }
 
+/* 게이트(z-index: 10000) 위에서 PIN 입력이 보이도록 */
+#modalAdminPin {
+    z-index: 10001;
+}
+
 .modal-overlay[hidden] {
     display: none;
 }
